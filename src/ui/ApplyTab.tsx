@@ -138,7 +138,7 @@ export function ApplyTab() {
           </div>
         )}
         <div className="row">
-          <button type="button" className="btn" disabled={running} onClick={() => void autofill()}>
+          <button type="button" className="btn primary" disabled={running} onClick={() => void autofill()}>
             {running ? 'Filling...' : 'Autofill this page'}
           </button>
         </div>

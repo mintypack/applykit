@@ -165,6 +165,27 @@ textarea:focus-visible,
   cursor: default;
 }
 
+.btn.primary {
+  flex: 1;
+  min-height: 44px;
+  padding: 12px 16px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  font: 600 14px/1.2 var(--sans);
+}
+
+.btn.primary:disabled {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.btn.primary:focus-visible {
+  outline-width: 2px;
+  outline-offset: 2px;
+}
+
 .btn.quiet {
   background: none;
   color: var(--muted);
