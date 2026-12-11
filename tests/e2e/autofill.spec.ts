@@ -16,7 +16,7 @@ const PDF_NAME = 'test-resume.pdf';
 // Buttons on the My Experience page that Applykit never clicks
 const NEVER_IDS = ['delete-file', 'select-files', 'dateIcon', 'pageFooterBackButton', 'pageFooterNextButton', 'backToJobPosting'];
 
-// The 13 Workday fixtures, swapped in by the emulation when a captured state is reached
+// The 14 Workday fixtures, swapped in by the emulation when a captured state is reached
 const CAPTURES: Record<string, string> = Object.fromEntries(
   fs
     .readdirSync(FIXTURES)
@@ -535,6 +535,29 @@ test.describe('Workday', () => {
       await expect(page.locator('[data-automation-id^="formField-"]', { hasText: label }).locator('textarea'), label).toHaveValue('');
     }
     await page.close();
+  });
+
+  test('workday-websites adds only the link the page lacks and leaves the rest', async () => {
+    await setProfile({ ...WORKDAY_PROFILE, links: { linkedin: 'https://linkedin.com/in/ada', github: 'https://github.com/ada', portfolio: '' } });
+    try {
+      const page = await openWorkdayPage('workday-websites.html');
+      // The page already holds the GitHub link, with a trailing slash
+      const urls = page.locator('[aria-labelledby="Websites-section"] [name="url"]');
+      await urls.first().evaluate((input) => ((input as HTMLInputElement).value = 'https://github.com/ada/'));
+      const report = await runAutofill(page);
+      const events = await pageEvents(page);
+
+      expect(events.clicks.map((click) => [click.automationId, click.section])).toEqual([['add-button', 'Websites-section']]);
+      await expect(urls).toHaveCount(2);
+      await expect(urls.nth(0)).toHaveValue('https://github.com/ada/');
+      await expect(urls.nth(1)).toHaveValue('https://linkedin.com/in/ada');
+      expect(filledLabels(report)).toEqual(['Website 2: URL']);
+      expect(report.toCheck).toEqual([]);
+      expect(events.submits).toBe(0);
+      await page.close();
+    } finally {
+      await setProfile(WORKDAY_PROFILE);
+    }
   });
 
   test('workday-disclosures picks gender, ticks the terms and never moves on', async () => {

@@ -1,7 +1,11 @@
 // Swaps captured Workday states into a page, following tests/fixtures/forms/workday-notes.md.
 // Self-contained (no imports, nothing from module scope) so it can be passed to page.addInitScript.
-// Every handler reads the page's current state, so installing it twice on one document changes nothing.
+// Every handler reads the page's current state, and a document takes it once, so installing it twice on one document changes nothing.
 export function emulateWorkday(doc: Document, captures: Record<string, string>): void {
+  const marked = doc as Document & { workdayEmulated?: boolean };
+  if (marked.workdayEmulated) return;
+  marked.workdayEmulated = true;
+
   const OPEN_CAPTURES = [
     'workday-source-open.html',
     'workday-state-open.html',
@@ -10,6 +14,7 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
     'workday-yesno-open.html',
   ];
   const ROW_SECTIONS = ['Work-Experience-section', 'Education-section'];
+  const WEBSITES_SECTION = '[aria-labelledby="Websites-section"]';
   const RESULTS_SELECTOR = '[data-automation-id="responsiveMonikerPrompt"]';
   const PICKER_SELECTOR = '[data-uxi-widget-type="multiselect"]';
   const FIELD_OF_STUDY_PICK = 'Computer and Information Science';
@@ -47,6 +52,26 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
   for (const section of ROW_SECTIONS) {
     const row = rowsCapture?.querySelector(`[aria-labelledby="${section}"] [role="group"]`);
     if (row) emptyRows.set(section, row);
+  }
+
+  // The Websites panel captured in workday-websites.html
+  const websitePanel = parse('workday-websites.html')?.querySelector(`${WEBSITES_SECTION} [role="group"]`) ?? null;
+
+  // "A synthetic .click() on that add-button added a Websites 2 panel with a new formField-url input": an empty panel numbered after the last
+  function addWebsite(section: Element, add: Element): void {
+    const holder = Array.from(section.children).find((child) => child.contains(add));
+    if (!websitePanel || !holder) return;
+    const number = section.querySelectorAll('[role="group"]').length + 1;
+    const panel = doc.importNode(websitePanel, true);
+    const heading = panel.querySelector('h5');
+    const input = panel.querySelector('input');
+    if (!heading || !input) return;
+    heading.id = `Websites-${number}-panel`;
+    heading.textContent = `Websites ${number}`;
+    panel.setAttribute('aria-labelledby', heading.id);
+    input.id = `webAddress-emulated-${number}--url`;
+    panel.querySelector('label')?.setAttribute('for', input.id);
+    section.insertBefore(panel, holder);
   }
 
   function isResults(el: Element): boolean {
@@ -98,14 +123,20 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
       // A click on the row alone commits nothing.
       const leaf = target.closest('[data-automation-id="promptLeafNode"]');
       const searching = doc.activeElement instanceof HTMLInputElement && doc.activeElement.closest(PICKER_SELECTOR) ? doc.activeElement : null;
-      if (leaf && leaf.isConnected && leaf.closest(RESULTS_SELECTOR) && searching) {
+      if (leaf && leaf.closest(RESULTS_SELECTOR) && searching) {
         commitPill(searching, (leaf.textContent ?? '').replace(/\s+/g, ' ').trim());
         closeAll();
         return;
       }
 
-      // "A synthetic .click() on Add added a row." No second row is captured, so a section with a row gets nothing.
       const add = target.closest('[data-automation-id="add-button"]');
+      const websites = add?.closest(WEBSITES_SECTION);
+      if (add && websites) {
+        addWebsite(websites, add);
+        return;
+      }
+
+      // "A synthetic .click() on Add added a row." No second row is captured, so a section with a row gets nothing.
       const section = add?.closest(ROW_SECTIONS.map((id) => `[aria-labelledby="${id}"]`).join(', '));
       if (!add || !section || section.querySelector('[role="group"]')) return;
       const row = emptyRows.get(section.getAttribute('aria-labelledby') ?? '');
@@ -132,9 +163,9 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
       const search = target instanceof HTMLInputElement && doc.activeElement === target ? fieldKey(target) : null;
       if (event.keyCode !== 13 || !search) return;
       // Task 12b live check: the Field of Study search "Computer Science" had one result, which Enter committed as a pill with no list shown.
-      // Here every Field of Study search does that, unless the picker already shows a pill.
+      // Here every Field of Study search does that.
       if (search === 'formField-fieldOfStudy') {
-        if (!target.closest(PICKER_SELECTOR)?.querySelector('[id^="pill-"]')) commitPill(target, FIELD_OF_STUDY_PICK);
+        commitPill(target, FIELD_OF_STUDY_PICK);
         return;
       }
       if (search !== 'formField-school' || !schoolResults) return;

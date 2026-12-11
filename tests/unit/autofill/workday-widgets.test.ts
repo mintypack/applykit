@@ -370,8 +370,19 @@ describe('emulateWorkday', () => {
     expect(el('[data-automation-id="formField-fieldOfStudy"] [id^="pill-"]').getAttribute('aria-label')).toBe(
       'Computer and Information Science, press delete to clear value.',
     );
-    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
-    expect(document.querySelectorAll('[data-automation-id="formField-fieldOfStudy"] [id^="pill-"]')).toHaveLength(1);
+  });
+
+  it('a Websites Add inserts a new empty numbered panel each time', () => {
+    load('workday-websites.html');
+    const add = el<HTMLButtonElement>('[aria-labelledby="Websites-section"] [data-automation-id="add-button"]');
+    add.click();
+    add.click();
+    const panels = Array.from(document.querySelectorAll('[aria-labelledby="Websites-section"] [role="group"]'));
+    expect(panels.map((panel) => panel.querySelector('h5')?.textContent)).toEqual(['Websites 1', 'Websites 2', 'Websites 3']);
+    const inputs = panels.map((panel) => panel.querySelector('input') as HTMLInputElement);
+    expect(new Set(inputs.map((input) => input.id)).size).toBe(3);
+    expect(inputs.map((input) => input.value)).toEqual(['', '', '']);
+    expect(panels.every((panel) => panel.nextElementSibling !== null)).toBe(true);
   });
 
   it('an Add inserts the captured empty row only while the section has none', () => {

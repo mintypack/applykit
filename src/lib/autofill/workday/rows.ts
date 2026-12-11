@@ -4,8 +4,12 @@ import { fillElement, normalize } from '../fill';
 import { idFor, optionText, PLACEHOLDER_OPTION } from '../scan';
 import { fillWidget, PILL, waitFor, workdayLabel } from './widgets';
 
-// The Work Experience and Education sections, the only ones whose rows are filled
-export const ROW_SECTIONS = '[role="group"][aria-labelledby="Work-Experience-section"], [role="group"][aria-labelledby="Education-section"]';
+// The Work Experience, Education and Websites sections, the only ones whose rows are filled
+export const ROW_SECTIONS = [
+  '[role="group"][aria-labelledby="Work-Experience-section"]',
+  '[role="group"][aria-labelledby="Education-section"]',
+  '[role="group"][aria-labelledby="Websites-section"]',
+].join(', ');
 const ADD_BUTTON = 'button[data-automation-id="add-button"]';
 const ADD_WAIT_MS = 3000;
 const BAD_DATE = 'Profile date is not YYYY-MM';
@@ -32,6 +36,8 @@ interface Section<E> {
   belongs: (row: Row, entry: E) => boolean;
   // A non-empty row that matches nothing and could be an entry's own half-filled row, so no Add is clicked
   blocksAdd?: (row: Row) => boolean;
+  // Rows that match no entry are the owner's own and are not reported
+  othersAreFine?: boolean;
 }
 
 interface Row {
@@ -87,6 +93,14 @@ const EDUCATION: Section<EducationEntry> = {
     return rowValue(row, 'degree') !== '' && same(rowValue(row, 'degree'), e.degree) && (from === '' || same(from, e.start.slice(0, 4)));
   },
   blocksAdd: (row) => rowValue(row, 'school') === '',
+};
+
+const WEBSITES: Section<string> = {
+  heading: 'Websites-section',
+  name: 'Website',
+  fields: [{ name: 'url', kind: 'text', want: (url) => text(url) }],
+  belongs: (row, url) => urlKey(rowValue(row, 'url')) === urlKey(url),
+  othersAreFine: true,
 };
 
 const FIELD_KINDS: Record<RowFieldKind, FieldKind> = {
@@ -154,6 +168,19 @@ function same(a: string, b: string): boolean {
   return normalize(a).toLowerCase() === normalize(b).toLowerCase();
 }
 
+// A URL with its scheme and host lowercased, http read as https and no trailing slash; text that is not a URL is only trimmed
+function urlKey(value: string): string {
+  const trimmed = value.trim();
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return trimmed.replace(/\/$/, '');
+  }
+  const scheme = url.protocol === 'http:' ? 'https:' : url.protocol;
+  return `${scheme}//${url.host}${url.pathname}${url.search}${url.hash}`.replace(/\/$/, '');
+}
+
 // What the named field of a row shows; '' when the row has no such field
 function rowValue(row: Row, name: string): string {
   const field = row.fields.find((f) => f.name === name);
@@ -206,7 +233,9 @@ async function fillSection<E>(doc: Document, section: Section<E>, entries: E[], 
     const index = unplaced.findIndex((entry) => section.belongs(row, entry));
     const entry = unplaced[index];
     if (entry === undefined) {
-      report.toCheck.push({ id: row.fields[0]?.id ?? '', label: `${section.name} ${position + 1}`, section: section.name, reason: NOT_IN_PROFILE });
+      if (!section.othersAreFine) {
+        report.toCheck.push({ id: row.fields[0]?.id ?? '', label: `${section.name} ${position + 1}`, section: section.name, reason: NOT_IN_PROFILE });
+      }
       addBlocked ||= section.blocksAdd?.(row) ?? false;
       continue;
     }
@@ -252,10 +281,21 @@ async function fillSection<E>(doc: Document, section: Section<E>, entries: E[], 
   }
 }
 
-// Fills Work Experience and Education rows from the profile without a model call
+// The profile's links in order, without blanks or repeats
+function links(profile: Profile): string[] {
+  const { linkedin, github, portfolio } = profile.links;
+  const kept: string[] = [];
+  for (const link of [linkedin, github, portfolio].map((value) => value.trim())) {
+    if (link && !kept.some((other) => urlKey(other) === urlKey(link))) kept.push(link);
+  }
+  return kept;
+}
+
+// Fills Work Experience, Education and Websites rows from the profile without a model call
 export async function fillRows(doc: Document, profile: Profile): Promise<RowsResult> {
   const result: RowsResult = { report: { filled: [], toCheck: [], questions: [] }, owned: new Set(), elements: new Map() };
   await fillSection(doc, WORK, profile.work, result);
   await fillSection(doc, EDUCATION, profile.education, result);
+  await fillSection(doc, WEBSITES, links(profile), result);
   return result;
 }

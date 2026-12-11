@@ -31,13 +31,15 @@ Observed on one live Workday tenant (renamed Acme) on 2026-12-10 and 2026-12-11,
 
 ## Rows (My Experience)
 
-- The sections are Work Experience, Education, Certifications, Resume/CV. There is no Websites section on this tenant.
+- The sections are Work Experience, Education, Certifications, Resume/CV. There was no Websites section on the first tenant; the second tenant has one.
+- On the second tenant (2026-12-11) My Experience has Work Experience, Education (school, degree, fieldOfStudy, gradeAverage; no year fields), Skills (a multiselect `formField-skills`), Resume/CV and Websites.
 - Each section has one `data-automation-id="add-button"` with the text "Add" inside `[aria-labelledby="<Section>-section"]` (`Work-Experience-section`, `Education-section`, `Certifications-section`). The button has no `type` attribute.
 - A synthetic `.click()` on Add added a row. Each row has a "Delete" button with no automation id and no aria-label.
 - Work row fields: jobTitle, companyName, location, currentlyWorkHere (checkbox), startDate, endDate, roleDescription (textarea).
 - Education row fields: school (multiselect), degree (dropdown button), fieldOfStudy (multiselect), firstYearAttended, lastYearAttended.
 - From and To dates are `role="group"` month/year parts with a hidden "current value is MM/YYYY" readout.
 - The Education section says to enter "Not Applicable" when there is no school.
+- Websites (second tenant, 2026-12-11, captured in workday-websites.html): `[aria-labelledby="Websites-section"]` holds one panel per website, `Websites-<n>-panel`, each with a "Delete" button and a `formField-url` text input. The add-button reads "Add" with no rows and "Add Another" with rows (Work Experience and Education read the same way on this tenant). A synthetic `.click()` on it added a "Websites 2" panel with a new `formField-url` input. Native setter plus `input`, `change` and `blur` kept the value. The panel's Delete button removed it.
 - An uploaded resume shows `file-upload-item-name`, `file-upload-successful`, and a `delete-file` button labelled "Delete <file name>".
 
 ## Questions and disclosures
@@ -61,5 +63,4 @@ These were not checked during capture. Code uses the Plan 1 generic behaviour fo
 - what an option click commits: trigger text, list closing, pill appearing;
 - how the bare `input[type=text]` beside each dropdown is hidden on the live page;
 - whether setting a date part with the native value setter plus `input` and `blur` keeps its value;
-- whether ticking "I currently work here" hides To;
-- the Add button's text once a section has a row.
+- whether ticking "I currently work here" hides To.

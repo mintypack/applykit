@@ -30,7 +30,7 @@ function escapeRegExp(text: string): string {
 }
 
 describe('form fixtures', () => {
-  it('has all 13 Workday captures and their notes', () => {
+  it('has all 14 Workday captures and their notes', () => {
     expect(workday.map((f) => f.name).sort()).toEqual([
       'workday-degree-open.html',
       'workday-disclosures.html',
@@ -44,6 +44,7 @@ describe('form fixtures', () => {
       'workday-school-search.html',
       'workday-source-open.html',
       'workday-state-open.html',
+      'workday-websites.html',
       'workday-yesno-open.html',
     ]);
     expect(existsSync(resolve(formsDir, 'workday-notes.md'))).toBe(true);

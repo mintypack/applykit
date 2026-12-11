@@ -28,6 +28,7 @@ const DEGREE: EducationEntry = {
 
 const WORK_SECTION = '[aria-labelledby="Work-Experience-section"]';
 const EDUCATION_SECTION = '[aria-labelledby="Education-section"]';
+const WEBSITES_SECTION = '[aria-labelledby="Websites-section"]';
 const LEAF = '[data-automation-id="menuItem"] [data-automation-id="promptLeafNode"]';
 const NEVER_IDS = ['delete-file', 'select-files', 'dateIcon', 'pageFooterBackButton', 'pageFooterNextButton', 'backToJobPosting'];
 
@@ -60,6 +61,15 @@ function type(selector: string, text: string): void {
 
 function profileWith(work: WorkEntry[], education: EducationEntry[] = []): Profile {
   return { ...EMPTY_PROFILE, work, education };
+}
+
+function profileWithLinks(links: Partial<Profile['links']>): Profile {
+  return { ...EMPTY_PROFILE, links: { ...EMPTY_PROFILE.links, ...links } };
+}
+
+// The URL of each Websites row, in order
+function urls(): string[] {
+  return Array.from(document.querySelectorAll<HTMLInputElement>(`${WEBSITES_SECTION} [name="url"]`)).map((url) => url.value);
 }
 
 async function run(profile: Profile): Promise<Awaited<ReturnType<typeof fillRows>>> {
@@ -329,6 +339,44 @@ describe('Workday rows', () => {
   });
 });
 
+describe('Workday websites', () => {
+  it('adds and fills a row only for links not on the page', async () => {
+    load('workday-websites.html');
+    type('[name="url"]', 'https://github.com/ada/');
+    const { report } = await run(profileWithLinks({ linkedin: 'https://linkedin.com/in/ada', github: 'http://GitHub.com/ada' }));
+    expect(addClicks(WEBSITES_SECTION)).toBe(1);
+    expect(urls()).toEqual(['https://github.com/ada/', 'https://linkedin.com/in/ada']);
+    expect(filledLabels(report)).toEqual(['Website 2: URL']);
+    expect(report.toCheck).toEqual([]);
+  });
+
+  it('a website the owner added is left alone and not reported', async () => {
+    load('workday-websites.html');
+    type('[name="url"]', 'https://blog.example.com');
+    const { report } = await run(profileWithLinks({ portfolio: 'https://ada.example.com' }));
+    expect(addClicks(WEBSITES_SECTION)).toBe(1);
+    expect(urls()).toEqual(['https://blog.example.com', 'https://ada.example.com']);
+    expect(report.toCheck).toEqual([]);
+  });
+
+  it('an empty row takes the first link and the rest follow in profile order', async () => {
+    load('workday-websites.html');
+    const links = { linkedin: 'https://linkedin.com/in/ada', github: 'https://github.com/ada', portfolio: 'https://ada.example.com' };
+    const { report } = await run(profileWithLinks(links));
+    expect(addClicks(WEBSITES_SECTION)).toBe(2);
+    expect(urls()).toEqual([links.linkedin, links.github, links.portfolio]);
+    expect(filledLabels(report)).toEqual(['Website 1: URL', 'Website 2: URL', 'Website 3: URL']);
+  });
+
+  it('a profile with no links clicks nothing', async () => {
+    load('workday-websites.html');
+    const { report } = await run(profileWithLinks({ linkedin: '  ' }));
+    expect(clicks).toEqual([]);
+    expect(urls()).toEqual(['']);
+    expect(report).toEqual({ filled: [], toCheck: [], questions: [] });
+  });
+});
+
 describe('Workday rows in the frame pipeline', () => {
   it('row fields stay out of the generic pipeline and can be shown', async () => {
     load('workday-experience-rows.html');
@@ -341,6 +389,17 @@ describe('Workday rows in the frame pipeline', () => {
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     showField(title?.id ?? '');
     expect(scrolled.mock.contexts).toEqual([input('[name="jobTitle"]')]);
+  });
+
+  it('website rows stay out of the generic pipeline', async () => {
+    load('workday-websites.html');
+    const profile = profileWithLinks({ linkedin: 'https://linkedin.com/in/ada' });
+    const done = prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions: { checkGeometry: false } });
+    await vi.runAllTimersAsync();
+    const { report, pending } = await done;
+    expect(pending).toEqual([]);
+    expect(report.filled.map((item) => item.label)).toEqual(['Website 1: URL']);
+    expect(urls()).toEqual(['https://linkedin.com/in/ada']);
   });
 
   it('a school pick that shows no pill closes the results before the page is scanned', async () => {
