@@ -5,6 +5,7 @@ import { mapWithLlm } from '@/lib/autofill/mapping';
 import { runInTab } from '@/lib/autofill/dispatch';
 import { canSave, MAX_LEARNED_LENGTH, savedKey } from '@/lib/autofill/savedAnswers';
 import { isSensitive } from '@/lib/autofill/sensitive';
+import { collapseWhitespace, looksLikePosting, MAX_POSTING_LENGTH } from '@/lib/page/posting';
 import { detectSource } from '@/lib/autofill/source';
 import {
   addNote,
@@ -22,7 +23,7 @@ import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/res
 import { getSettings } from '@/lib/storage/settings';
 import { keepAlive } from '@/lib/keepAlive';
 import type { Browser } from 'wxt/browser';
-import type { AutofillReport, CheckItem, FilledField, Framed, MemoryReply, MessageMap, MsgType } from '@/lib/types';
+import type { AutofillReport, CheckItem, FilledField, Framed, MemoryReply, MessageMap, MsgType, Posting } from '@/lib/types';
 
 declare global {
   // Set only in e2e builds
@@ -102,6 +103,37 @@ function clearReportOnNewPath(tabId: number, url: string): Promise<void> {
   });
 }
 
+function postingKey(tabId: number): string {
+  return `posting:${tabId}`;
+}
+
+// Set once a run has started in the tab; from then on only the owner replaces the posting
+function lockKey(tabId: number): string {
+  return `postingLocked:${tabId}`;
+}
+
+// Reads the tab's main frame and stores it as the posting when it looks like one, or when forced
+async function capturePosting(tabId: number, force: boolean): Promise<Posting | null> {
+  if (!force && (await browser.storage.session.get(lockKey(tabId)))[lockKey(tabId)] === true) return null;
+  const { title, text } = await sendToFrame(tabId, 0, 'page:text', {});
+  if (!force && !looksLikePosting(text)) return null;
+  const url = await tabUrl(tabId);
+  if (url === undefined) return null;
+  const posting: Posting = { url, title, text, at: Date.now() };
+  await browser.storage.session.set({ [postingKey(tabId)]: posting });
+  return posting;
+}
+
+// Stores text the owner pasted as the tab's posting
+async function pastePosting(tabId: number, pasted: string): Promise<Posting> {
+  const text = collapseWhitespace(pasted).slice(0, MAX_POSTING_LENGTH);
+  if (text === '') throw new Error('Paste the posting text first');
+  const tab = await browser.tabs.get(tabId);
+  const posting: Posting = { url: tab.url ?? '', title: tab.title ?? '', text, at: Date.now() };
+  await browser.storage.session.set({ [postingKey(tabId)]: posting });
+  return posting;
+}
+
 async function injectContentScript(tabId: number, frameId: number): Promise<void> {
   const files = browser.runtime.getManifest().content_scripts?.[0]?.js;
   if (!files || files.length === 0) throw new Error('The manifest has no content script to inject');
@@ -110,6 +142,7 @@ async function injectContentScript(tabId: number, frameId: number): Promise<void
 }
 
 async function runAutofill(tabId: number, resumeId: string | null): Promise<AutofillReport> {
+  await browser.storage.session.set({ [lockKey(tabId)]: true });
   const [settings, profile, defaultResume] = await Promise.all([getSettings(), getProfile(), getDefaultResume()]);
   const resolvedResumeId = resumeId ?? defaultResume?.id ?? null;
   const sourceEntry = (await browser.storage.session.get(sourceKey(tabId)))[sourceKey(tabId)] as StoredSource | undefined;
@@ -246,6 +279,8 @@ export default defineBackground(() => {
           return null;
         }),
       'resume:pdf': ({ resumeId }) => logged('resume:pdf failed', () => getResumePdfWire(resumeId)),
+      'posting:capture': ({ tabId, force }) => logged('posting:capture failed', () => capturePosting(tabId, force)),
+      'posting:paste': ({ tabId, text }) => pastePosting(tabId, text),
       'autofill:run': ({ tabId, resumeId }) => logged('autofill:run failed', () => runAutofillOnce(tabId, resumeId)),
       'autofill:show': ({ tabId, frameId, id }) =>
         logged('autofill:show failed', async () => {
@@ -272,7 +307,9 @@ export default defineBackground(() => {
   });
 
   browser.tabs.onRemoved.addListener((tabId) => {
-    browser.storage.session.remove(sourceKey(tabId)).catch((error: unknown) => logFailure('could not clear the job source', error));
+    browser.storage.session
+      .remove([sourceKey(tabId), postingKey(tabId), lockKey(tabId)])
+      .catch((error: unknown) => logFailure('could not clear the tab state', error));
   });
 
   // Single-page forms can change step with history.pushState, which onCommitted does not see

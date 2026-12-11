@@ -2,16 +2,25 @@ import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { send } from '@/lib/messaging';
 import { listResumes } from '@/lib/storage/resumes';
-import type { AutofillReport, Resume } from '@/lib/types';
+import type { AutofillReport, Posting, Resume } from '@/lib/types';
 import { Remembered } from './Remembered';
 
 interface PageInfo {
   tabId: number;
   title: string;
   host: string;
+  openerTabId: number | undefined;
 }
 
-function toPageInfo(tab: { id?: number; title?: string; url?: string } | undefined): PageInfo | null {
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
+
+function toPageInfo(tab: { id?: number; title?: string; url?: string; openerTabId?: number } | undefined): PageInfo | null {
   if (tab?.id === undefined) return null;
   let host = '';
   try {
@@ -19,7 +28,7 @@ function toPageInfo(tab: { id?: number; title?: string; url?: string } | undefin
   } catch {
     // Pages without a valid URL show no host
   }
-  return { tabId: tab.id, title: tab.title ?? '', host };
+  return { tabId: tab.id, title: tab.title ?? '', host, openerTabId: tab.openerTabId };
 }
 
 async function activePage(): Promise<PageInfo | null> {
@@ -30,6 +39,12 @@ async function activePage(): Promise<PageInfo | null> {
 function reportKey(tabId: number): string {
   return `report:${tabId}`;
 }
+
+function postingKey(tabId: number): string {
+  return `posting:${tabId}`;
+}
+
+const CAPTURE_DELAY_MS = 1000;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -42,7 +57,11 @@ export function ApplyTab() {
   const [report, setReport] = useState<AutofillReport | null>(null);
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [posting, setPosting] = useState<Posting | null>(null);
+  const [openerPosting, setOpenerPosting] = useState<Posting | null>(null);
+  const [pasted, setPasted] = useState('');
   const tabId = page?.tabId;
+  const openerTabId = page?.openerTabId;
 
   useEffect(() => {
     let alive = true;
@@ -93,6 +112,85 @@ export function ApplyTab() {
     };
   }, [tabId]);
 
+  useEffect(() => {
+    if (tabId === undefined) return;
+    let alive = true;
+    const key = postingKey(tabId);
+    setPosting(null);
+    setPasted('');
+    void browser.storage.session.get(key).then((stored) => {
+      if (alive) setPosting((stored[key] as Posting | undefined) ?? null);
+    });
+    const onChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      const change = changes[key];
+      if (area === 'session' && change) setPosting((change.newValue as Posting | undefined) ?? null);
+    };
+    browser.storage.onChanged.addListener(onChanged);
+    return () => {
+      alive = false;
+      browser.storage.onChanged.removeListener(onChanged);
+    };
+  }, [tabId]);
+
+  useEffect(() => {
+    setOpenerPosting(null);
+    if (openerTabId === undefined) return;
+    let alive = true;
+    const key = postingKey(openerTabId);
+    void browser.storage.session.get(key).then((stored) => {
+      if (alive) setOpenerPosting((stored[key] as Posting | undefined) ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [openerTabId]);
+
+  // Asks for a capture once the tab settles after a load or a URL change
+  useEffect(() => {
+    if (tabId === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onUpdated = (updatedId: number, change: { status?: string; url?: string }) => {
+      if (updatedId !== tabId || (change.status !== 'complete' && change.url === undefined)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        send('posting:capture', { tabId, force: false }).catch(() => {
+          // A page the extension cannot read has no posting to capture
+        });
+      }, CAPTURE_DELAY_MS);
+    };
+    browser.tabs.onUpdated.addListener(onUpdated);
+    return () => {
+      clearTimeout(timer);
+      browser.tabs.onUpdated.removeListener(onUpdated);
+    };
+  }, [tabId]);
+
+  const usePage = async () => {
+    if (tabId === undefined) return;
+    setProblem(null);
+    try {
+      await send('posting:capture', { tabId, force: true });
+    } catch (error) {
+      setProblem(`Couldn't read this page: ${messageOf(error)}`);
+    }
+  };
+
+  const savePasted = async () => {
+    if (tabId === undefined) return;
+    setProblem(null);
+    try {
+      await send('posting:paste', { tabId, text: pasted });
+      setPasted('');
+    } catch (error) {
+      setProblem(`Couldn't save the posting: ${messageOf(error)}`);
+    }
+  };
+
+  const copyFromOpener = async () => {
+    if (tabId === undefined || !openerPosting) return;
+    await browser.storage.session.set({ [postingKey(tabId)]: openerPosting });
+  };
+
   const autofill = async () => {
     if (tabId === undefined) return;
     setRunning(true);
@@ -141,6 +239,33 @@ export function ApplyTab() {
         <div className="row">
           <button type="button" className="btn primary" disabled={running} onClick={() => void autofill()}>
             {running ? 'Filling...' : 'Autofill this page'}
+          </button>
+        </div>
+      </section>
+
+      <section className="section">
+        <p className="meta">
+          {posting ? `Posting: ${posting.title} (${hostOf(posting.url)})` : 'No posting yet. Open the job description, then use this page.'}
+        </p>
+        {!posting && openerPosting && (
+          <div className="row">
+            <button type="button" className="btn" onClick={() => void copyFromOpener()}>
+              {`Use the posting from the tab you came from: ${openerPosting.title}`}
+            </button>
+          </div>
+        )}
+        <div className="row">
+          <button type="button" className="btn" onClick={() => void usePage()}>
+            Use this page as the posting
+          </button>
+        </div>
+        <div className="field">
+          <label htmlFor="apply-paste">Paste the posting</label>
+          <textarea id="apply-paste" rows={4} value={pasted} onChange={(e) => setPasted(e.target.value)} />
+        </div>
+        <div className="row">
+          <button type="button" className="btn" disabled={pasted.trim() === ''} onClick={() => void savePasted()}>
+            Save pasted posting
           </button>
         </div>
       </section>

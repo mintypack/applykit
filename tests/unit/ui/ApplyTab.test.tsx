@@ -100,4 +100,62 @@ describe('ApplyTab', () => {
     render(<ApplyTab />);
     expect(await screen.findByText('No resumes yet. Add one in Profile.')).toBeTruthy();
   });
+
+  describe('posting', () => {
+    const POSTING = { url: 'https://jobs.example.com/jobs/1', title: 'Backend Engineer', text: 'x', at: 1 };
+
+    it('shows the stored posting or says there is none', async () => {
+      const tabId = await seedTab();
+      const { unmount } = render(<ApplyTab />);
+      expect(await screen.findByText('No posting yet. Open the job description, then use this page.')).toBeTruthy();
+      unmount();
+      await browser.storage.session.set({ [`posting:${tabId}`]: POSTING });
+      render(<ApplyTab />);
+      expect(await screen.findByText('Posting: Backend Engineer (jobs.example.com)')).toBeTruthy();
+    });
+
+    it('the panel asks for a capture when its tab finishes loading', async () => {
+      const tabId = await seedTab();
+      const sendSpy = vi.spyOn(messaging, 'send').mockResolvedValue(null);
+      render(<ApplyTab />);
+      await screen.findByRole('button', { name: 'Autofill this page' });
+
+      await fakeBrowser.tabs.onUpdated.trigger(tabId, { status: 'complete' }, { id: tabId } as Browser.tabs.Tab);
+      await fakeBrowser.tabs.onUpdated.trigger(tabId, { url: 'https://jobs.example.com/apply' }, { id: tabId } as Browser.tabs.Tab);
+      await fakeBrowser.tabs.onUpdated.trigger(tabId + 1, { status: 'complete' }, { id: tabId + 1 } as Browser.tabs.Tab);
+      expect(sendSpy).not.toHaveBeenCalled();
+      await waitFor(() => expect(sendSpy).toHaveBeenCalledWith('posting:capture', { tabId, force: false }), { timeout: 3000 });
+      expect(sendSpy.mock.calls.filter(([type]) => type === 'posting:capture')).toHaveLength(1);
+    });
+
+    it('the button forces a capture', async () => {
+      const tabId = await seedTab();
+      const sendSpy = vi.spyOn(messaging, 'send').mockResolvedValue(null);
+      render(<ApplyTab />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Use this page as the posting' }));
+      await waitFor(() => expect(sendSpy).toHaveBeenCalledWith('posting:capture', { tabId, force: true }));
+    });
+
+    it('pasted text is sent through posting:paste', async () => {
+      const tabId = await seedTab();
+      const sendSpy = vi.spyOn(messaging, 'send').mockResolvedValue(null);
+      render(<ApplyTab />);
+      fireEvent.change(await screen.findByLabelText('Paste the posting'), { target: { value: 'We are hiring.' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save pasted posting' }));
+      await waitFor(() => expect(sendSpy).toHaveBeenCalledWith('posting:paste', { tabId, text: 'We are hiring.' }));
+    });
+
+    it("offers the opener tab's posting", async () => {
+      vi.spyOn(browser.tabs, 'query').mockImplementation(async () => [
+        { id: TAB_ID, title: 'Apply', url: 'https://jobs.example.com/apply', openerTabId: 2 } as Browser.tabs.Tab,
+      ]);
+      await browser.storage.session.set({ 'posting:2': POSTING });
+      render(<ApplyTab />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Use the posting from the tab you came from: Backend Engineer' }));
+      await waitFor(async () => expect((await browser.storage.session.get(`posting:${TAB_ID}`))[`posting:${TAB_ID}`]).toEqual(POSTING));
+      expect(await screen.findByText('Posting: Backend Engineer (jobs.example.com)')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /tab you came from/ })).toBeNull();
+    });
+  });
 });

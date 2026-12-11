@@ -375,3 +375,98 @@ describe('background', () => {
     });
   });
 });
+
+describe('posting capture', () => {
+  const URL_DESC = 'https://jobs.example.com/jobs/1';
+  const LONG = 'Responsibilities include design. '.repeat(60);
+
+  function pageText(text: string, title = 'Backend Engineer') {
+    return async (_tabId: number, message: { type: string }) =>
+      message.type === 'page:text' ? { title, text } : { filled: [], toCheck: [], questions: [] };
+  }
+
+  async function storedPosting(tabId: number): Promise<unknown> {
+    return (await browser.storage.session.get(`posting:${tabId}`))[`posting:${tabId}`];
+  }
+
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+  });
+
+  it('forced capture stores any page', async () => {
+    const tab = await browser.tabs.create({ url: URL_DESC });
+    const listener = startBackground(pageText('short page'));
+    expect(await call(listener, { type: 'posting:capture', tabId: tab.id, force: false })).toBeNull();
+    expect(await storedPosting(tab.id!)).toBeUndefined();
+
+    const reply = await call(listener, { type: 'posting:capture', tabId: tab.id, force: true });
+    expect(reply).toMatchObject({ url: URL_DESC, title: 'Backend Engineer', text: 'short page' });
+    expect(await storedPosting(tab.id!)).toEqual(reply);
+    expect(browser.tabs.sendMessage).toHaveBeenCalledWith(tab.id, { type: 'page:text' }, { frameId: 0 });
+  });
+
+  it('an unforced capture stores a page that looks like a posting', async () => {
+    const tab = await browser.tabs.create({ url: URL_DESC });
+    const listener = startBackground(pageText(LONG));
+    expect(await call(listener, { type: 'posting:capture', tabId: tab.id, force: false })).toMatchObject({ text: LONG });
+  });
+
+  it('a long legal page after a run does not replace the posting', async () => {
+    const tab = await browser.tabs.create({ url: 'https://jobs.example.com/apply' });
+    setFrames([{ frameId: 0, url: 'https://jobs.example.com/apply' }]);
+    const listener = startBackground(pageText('legal text. '.repeat(300), 'Terms'));
+    const posting = { url: URL_DESC, title: 'Backend Engineer', text: LONG, at: 1 };
+    await browser.storage.session.set({ [`posting:${tab.id}`]: posting });
+    await call(listener, { type: 'autofill:run', tabId: tab.id, resumeId: null });
+
+    expect(await call(listener, { type: 'posting:capture', tabId: tab.id, force: false })).toBeNull();
+    expect(await storedPosting(tab.id!)).toEqual(posting);
+  });
+
+  it('the lock holds when no posting existed at the first run', async () => {
+    const tab = await browser.tabs.create({ url: 'https://jobs.example.com/apply' });
+    setFrames([{ frameId: 0, url: 'https://jobs.example.com/apply' }]);
+    const listener = startBackground(pageText(LONG, 'Voluntary Disclosures'));
+    await call(listener, { type: 'autofill:run', tabId: tab.id, resumeId: null });
+    expect((await browser.storage.session.get(`postingLocked:${tab.id}`))[`postingLocked:${tab.id}`]).toBe(true);
+
+    expect(await call(listener, { type: 'posting:capture', tabId: tab.id, force: false })).toBeNull();
+    expect(await storedPosting(tab.id!)).toBeUndefined();
+    expect(await call(listener, { type: 'posting:capture', tabId: tab.id, force: true })).toMatchObject({ title: 'Voluntary Disclosures' });
+  });
+
+  it('posting survives navigation to the apply page', async () => {
+    startBackground(async () => null);
+    await browser.storage.session.set({ 'posting:5': { url: URL_DESC, title: 'T', text: LONG, at: 1 } });
+    await fakeBrowser.webNavigation.onCommitted.trigger({
+      tabId: 5,
+      frameId: 0,
+      url: 'https://jobs.example.com/apply',
+    } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    await fakeBrowser.webNavigation.onHistoryStateUpdated.trigger({
+      tabId: 5,
+      frameId: 0,
+      url: 'https://jobs.example.com/apply/step-2',
+    } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    expect(await storedPosting(5)).toMatchObject({ url: URL_DESC });
+  });
+
+  it('pasted text is stored with the tab url and title, capped', async () => {
+    const tab = await browser.tabs.create({ url: URL_DESC });
+    await browser.tabs.update(tab.id!, { title: 'Pasted Job' } as never);
+    const listener = startBackground(async () => null);
+    const reply = (await call(listener, { type: 'posting:paste', tabId: tab.id, text: `  ${'x'.repeat(9000)} ` })) as { url: string; text: string };
+    expect(reply.url).toBe(URL_DESC);
+    expect(reply.text).toHaveLength(8000);
+    expect(await storedPosting(tab.id!)).toEqual(reply);
+  });
+
+  it('closing the tab removes the posting and its lock', async () => {
+    startBackground(async () => null);
+    await browser.storage.session.set({ 'posting:9': { url: URL_DESC, title: 'T', text: 'x', at: 1 }, 'postingLocked:9': true });
+    await fakeBrowser.tabs.onRemoved.trigger(9, {} as Parameters<Parameters<typeof browser.tabs.onRemoved.addListener>[0]>[1]);
+    await vi.waitFor(async () => expect(await storedPosting(9)).toBeUndefined());
+    expect((await browser.storage.session.get('postingLocked:9'))['postingLocked:9']).toBeUndefined();
+  });
+});
