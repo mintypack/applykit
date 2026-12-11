@@ -83,10 +83,14 @@ function findOption(options: string[], wanted: string): string | null {
   return options.find((o) => o.toLowerCase() === lower) ?? null;
 }
 
+// Case-insensitive check that needle appears in haystack delimited by word boundaries
+function containsWholeWord(haystack: string, needle: string): boolean {
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\b${escaped}\\b`, 'i').test(haystack);
+}
+
 function optionMatchesValue(option: string, value: string): boolean {
-  const a = option.toLowerCase();
-  const b = value.toLowerCase();
-  return a === b || a.includes(b) || b.includes(a);
+  return option.toLowerCase() === value.toLowerCase() || containsWholeWord(option, value) || containsWholeWord(value, option);
 }
 
 function str(value: unknown): string | null {
@@ -113,11 +117,8 @@ function mapFill(field: ScannedField, entry: Record<string, unknown>, profile: P
 function mapFillToOption(field: ScannedField, path: string, profile: Profile): MappingResult {
   const value = getProfileValue(profile, path);
   if (value === null) return check(field.id, 'No profile data');
-  const lower = value.toLowerCase();
-  const option =
-    findOption(field.options, value) ??
-    field.options.find((o) => o.toLowerCase().includes(lower) || lower.includes(o.toLowerCase())) ??
-    null;
+  const loose = field.options.filter((o) => containsWholeWord(o, value) || containsWholeWord(value, o));
+  const option = findOption(field.options, value) ?? (loose.length === 1 ? (loose[0] ?? null) : null);
   if (option === null) return check(field.id, "Profile value isn't one of the options");
   return fill(field.id, { kind: 'option', option }, path);
 }

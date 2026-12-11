@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatJson } from '../../../src/lib/llm/client';
 import { buildMappingPrompt, mapWithLlm, validateMapping } from '../../../src/lib/autofill/mapping';
 import { EMPTY_PROFILE } from '../../../src/lib/storage/profile';
@@ -68,6 +68,34 @@ describe('validateMapping', () => {
     expect(results).toEqual([
       { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'No' }, path: 'workAuth.needsSponsorship' },
     ]);
+  });
+
+  it.each([
+    ['Woman', 'eeo.gender', ['Man', 'Non-binary', 'Prefer not to say']],
+    ['MI', 'address.state', ['Mississippi', 'Michigan']],
+    ['United States', 'address.country', ['United States of America', 'United States Minor Outlying Islands']],
+  ])('checks fill of %s when no single option matches by whole word', (value, path, options) => {
+    const [group, key] = path.split('.') as ['eeo' | 'address', string];
+    const p = { ...profile, [group]: { ...profile[group], [key]: value } };
+    const results = run([{ id: 'af-1', action: 'fill', path }], [field('af-1', 'F', 'select', options)], p);
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: "Profile value isn't one of the options" }]);
+  });
+
+  it('resolves fill to a single option that contains the value as a whole word', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'address.country' }],
+      [field('af-1', 'Country', 'select', ['Canada', 'United States of America'])],
+    );
+    expect(results[0]).toMatchObject({ outcome: 'fill', value: { kind: 'option', option: 'United States of America' } });
+  });
+
+  it('flags a choose of Man for a Woman profile for review', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'Man', path: 'eeo.gender' }],
+      [field('af-1', 'Gender', 'select', ['Man', 'Woman'])],
+      { ...profile, eeo: { ...profile.eeo, gender: 'Woman' } },
+    );
+    expect(results[0]).toMatchObject({ outcome: 'fill', review: 'Model chose "Man"' });
   });
 
   it('drops unknown ids', () => {
@@ -277,6 +305,11 @@ describe('buildMappingPrompt', () => {
 });
 
 describe('mapWithLlm', () => {
+  beforeEach(() => {
+    vi.mocked(chatJson).mockReset();
+  });
+
+
   it('sends the prompt to the autofill group and validates the reply', async () => {
     vi.mocked(chatJson).mockResolvedValueOnce({ fields: [{ id: 'af-1', action: 'fill', path: 'address.city' }] });
     const settings = { baseUrl: 'http://x', apiKey: '', model: 'm', effort: { autofill: null, answers: null, tailoring: null }, instructions: { answers: '', coverLetters: '', tailoring: '' } };
