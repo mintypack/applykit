@@ -274,15 +274,15 @@ function allLabels(report: AutofillReport): string[] {
   return [...filledLabels(report), ...checkLabels(report), ...report.questions.map((item) => item.label)];
 }
 
-// The question dropdowns on a page: their form field and their legend text without the required marker
+// The question dropdowns on a page: their form field and their legend as the browser renders it, without the required marker
 async function questionFields(page: Page): Promise<{ field: string; label: string }[]> {
   return page.evaluate(() =>
     Array.from(document.querySelectorAll('[data-automation-id^="formField-"]'))
       .filter((container) => container.querySelector('button[aria-haspopup="listbox"]') && container.querySelector('legend'))
       .map((container) => {
-        const legend = container.querySelector('legend')!.cloneNode(true) as Element;
-        legend.querySelectorAll('abbr').forEach((marker) => marker.remove());
-        return { field: container.getAttribute('data-automation-id')!, label: (legend.textContent ?? '').replace(/\s+/g, ' ').trim() };
+        const legend = container.querySelector('legend') as HTMLElement;
+        const label = legend.innerText.replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+        return { field: container.getAttribute('data-automation-id')!, label };
       }),
   );
 }
@@ -498,7 +498,10 @@ test.describe('Workday', () => {
     expect(clicks.filter((click) => !click.trigger)).toEqual([]);
 
     const employers = checkLabels(report).filter((label) => label.includes('Acme companies?'));
-    expect(employers).toHaveLength(2);
+    expect(employers).toEqual([
+      'Are you currently employed at any of the following Acme companies? Long text removed.',
+      'Have you been previously employed at any of the following Acme companies? Long text removed.',
+    ]);
 
     const accommodation = page.locator('textarea');
     await expect(accommodation).toHaveValue('');

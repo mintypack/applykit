@@ -20,9 +20,11 @@ const PILL_WAIT_MS = 1000;
 const POLL_MS = 25;
 const YEAR_MONTH = /^(\d{4})(?:-(\d{2}))?$/;
 export const DATE_YOURSELF = 'Enter this date yourself';
+const BLOCKS = 'p, div, li, br';
 const CHECK_SELECTION: FillOutcome = { ok: false, reason: 'Check the selection' };
 
-// The legend of a Workday form field holding a fieldset, else its first label, without required markers; null outside a form field
+// The legend of a Workday form field holding a fieldset, else its first label, without required markers; null outside a form field.
+// Block elements in it are kept one space apart.
 export function workdayLabel(el: Element): string | null {
   const container = el.closest(FORM_FIELD);
   if (!container) return null;
@@ -30,6 +32,7 @@ export function workdayLabel(el: Element): string | null {
   if (!source) return null;
   const clone = source.cloneNode(true) as Element;
   clone.querySelectorAll('abbr').forEach((marker) => marker.remove());
+  clone.querySelectorAll(BLOCKS).forEach((block) => block.after(' '));
   const text = (clone.textContent ?? '').replace(/\s+/g, ' ').trim();
   return text || null;
 }

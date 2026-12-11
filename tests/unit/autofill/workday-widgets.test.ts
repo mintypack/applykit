@@ -98,6 +98,21 @@ describe('Workday labels', () => {
     expect(dropdowns.every((f) => !f.label.includes('*'))).toBe(true);
   });
 
+  it('a legend made of several paragraphs joins them with one space', () => {
+    load('workday-questions-1.html');
+    const labels = scanWorkday().fields.map((f) => f.label);
+    expect(labels).toContain('Are you currently employed at any of the following Acme companies? Long text removed.');
+    expect(labels).toContain('Have you been previously employed at any of the following Acme companies? Long text removed.');
+  });
+
+  it('a label split over block elements keeps its words apart', () => {
+    document.body.innerHTML = `
+      <div data-automation-id="formField-q1"><fieldset><legend><div><p>Notice period</p><p>in weeks</p><div>for this role</div></div></legend>
+        <input type="text" id="q1" aria-label="answer"></fieldset></div>`;
+    const input = document.getElementById('q1') as Element;
+    expect(workdayLabel(input)).toBe('Notice period in weeks for this role');
+  });
+
   it('the text input beside a dropdown is not a field', () => {
     load('workday-questions-1.html');
     const scan = scanWorkday();
