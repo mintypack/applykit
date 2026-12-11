@@ -11,10 +11,11 @@ interface ChatPayload {
   messages: { role: string; content: string }[];
 }
 
-// Opening words of the system messages in src/lib/autofill/mapping.ts, src/lib/answers/draft.ts and src/lib/answers/styleNote.ts
+// Opening words of the system messages in src/lib/autofill/mapping.ts, src/lib/answers/draft.ts and src/lib/answers/styleNote.ts and src/lib/match/keywords.ts
 const MAPPING_SYSTEM = 'You map job application form fields';
 const DRAFT_SYSTEM = 'Only use facts from the profile, the master, and memory.';
 const STYLE_SYSTEM = 'You compare an answer drafted for a job application';
+const KEYWORDS_SYSTEM = 'You read a job posting';
 
 // Three sentences, longer than 200 characters, so a 200 character limit has to cut it
 export const DRAFT_ANSWER =
@@ -73,6 +74,15 @@ export async function startFakeLlm(): Promise<FakeLlm> {
     if (system.startsWith(STYLE_SYSTEM)) {
       styleNotes.push(user);
       return 'NONE';
+    }
+    if (system.startsWith(KEYWORDS_SYSTEM)) {
+      return JSON.stringify({
+        title: 'Frontend Engineer',
+        company: 'Globex',
+        location: 'Remote',
+        high: [{ term: 'TypeScript', variants: [] }, { term: 'React', variants: [] }],
+        low: [{ term: 'GraphQL', variants: [] }],
+      });
     }
     return null;
   }

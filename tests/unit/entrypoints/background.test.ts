@@ -903,3 +903,51 @@ describe('e2e insert hook', () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe('match:keywords', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+    vi.mocked(chatJson).mockReset();
+  });
+
+  it('with no posting replies with an error', async () => {
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'match:keywords', tabId: 7 })).toEqual({ ok: false, message: 'No posting for this page yet' });
+    expect(chatJson).not.toHaveBeenCalled();
+  });
+
+  it('returns the extracted keywords', async () => {
+    const posting = { url: 'https://jobs.example.com/1', title: 'Frontend Engineer', text: 'We use TypeScript and React. GraphQL is a plus.', at: 1 };
+    await browser.storage.session.set({ 'posting:7': posting });
+    vi.mocked(chatJson).mockResolvedValue({
+      title: 'Frontend Engineer',
+      company: 'Globex',
+      location: 'Remote',
+      high: [{ term: 'TypeScript' }, { term: 'React' }],
+      low: [{ term: 'GraphQL' }],
+    });
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'match:keywords', tabId: 7 })).toEqual({
+      ok: true,
+      keywords: {
+        title: 'Frontend Engineer',
+        company: 'Globex',
+        location: 'Remote',
+        high: [{ term: 'TypeScript', variants: [] }, { term: 'React', variants: [] }],
+        low: [{ term: 'GraphQL', variants: [] }],
+      },
+    });
+  });
+
+  it('turns a model failure into a reply', async () => {
+    await browser.storage.session.set({ 'posting:7': { url: 'https://jobs.example.com/2', title: 'Dev', text: 'A different posting text', at: 1 } });
+    vi.mocked(chatJson).mockRejectedValue(new LlmError('Could not reach the model', { hint: 'Check Ollama' }));
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'match:keywords', tabId: 7 })).toEqual({
+      ok: false,
+      message: 'Could not reach the model',
+      hint: 'Check Ollama',
+    });
+  });
+});

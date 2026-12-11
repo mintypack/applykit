@@ -214,6 +214,7 @@ export interface MessageMap {
     { ok: true } | { ok: false; message: string },
   ];
   'draft:open': [{ id: string }, { opened: boolean }];
+  'match:keywords': [{ tabId: number }, KeywordsReply];
 }
 export type MsgType = keyof MessageMap;
 export type Msg = { [K in MsgType]: { type: K } & MessageMap[K][0] }[MsgType];
@@ -240,6 +241,15 @@ export interface Keywords {
   high: Keyword[];
   low: Keyword[];
 }
+
+export interface MatchScore {
+  score: number;
+  tier: 'Needs work' | 'Strong' | 'Excellent';
+  matched: string[];
+  missing: string[];
+}
+
+export type KeywordsReply = { ok: true; keywords: Keywords } | { ok: false; message: string; hint?: string };
 
 export interface AppliedResume {
   resumeId: string;

@@ -31,10 +31,11 @@ import { saveMaster } from '@/lib/storage/master';
 import { getProfile } from '@/lib/storage/profile';
 import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/resumes';
 import { getSettings } from '@/lib/storage/settings';
+import { keywordsForPosting } from '@/lib/match/keywords';
 import { keepAlive } from '@/lib/keepAlive';
 import { draftRequestKey, type DraftRequest } from '@/lib/draftRequest';
 import type { Browser } from 'wxt/browser';
-import type { AutofillReport, CheckItem, FilledField, Framed, Memory, MemoryNote, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
+import type { AutofillReport, CheckItem, FilledField, Framed, KeywordsReply, Memory, MemoryNote, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
 
 declare global {
   // Set only in e2e builds
@@ -231,6 +232,18 @@ async function insertQuestion(tabId: number, frameId: number, id: string, text: 
   return insertDraft({ tabId, frameId, id, question: question.label, text, draft });
 }
 
+// Keywords of the tab's stored posting; a missing posting or a model failure becomes a reply
+async function matchKeywords(tabId: number): Promise<KeywordsReply> {
+  const posting = (await browser.storage.session.get(postingKey(tabId)))[postingKey(tabId)] as Posting | undefined;
+  if (!posting) return { ok: false, message: 'No posting for this page yet' };
+  try {
+    return { ok: true, keywords: await keywordsForPosting({ title: posting.title, text: posting.text }) };
+  } catch (error) {
+    if (error instanceof LlmError) return { ok: false, message: error.message, hint: error.hint };
+    throw error;
+  }
+}
+
 async function injectContentScript(tabId: number, frameId: number): Promise<void> {
   const files = browser.runtime.getManifest().content_scripts?.[0]?.js;
   if (!files || files.length === 0) throw new Error('The manifest has no content script to inject');
@@ -384,6 +397,7 @@ export default defineBackground(() => {
           const posting = stored ? { title: stored.title, text: stored.text } : null;
           return makeDraft({ question, maxLength, note, posting });
         }),
+      'match:keywords': ({ tabId }) => logged('match:keywords failed', () => matchKeywords(tabId)),
       'draft:open': (payload, sender) => openDraft(payload, sender),
       'draft:insert': (payload) => logged('draft:insert failed', () => insertDraft(payload)),
       'autofill:run': ({ tabId, resumeId }) => logged('autofill:run failed', () => runAutofillOnce(tabId, resumeId)),
