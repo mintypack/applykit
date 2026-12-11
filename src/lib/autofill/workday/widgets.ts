@@ -1,5 +1,5 @@
 import type { FillOutcome, FillValue, ScannedField } from '../../types';
-import { fillTextLike, fire, mouseSequence, normalize, OPTION_NOT_FOUND, setNativeValue, sleep, WRONG_VALUE } from '../fill';
+import { fillTextLike, fire, mouseSequence, normalize, OPTION_NOT_FOUND, pressKey, setNativeValue, sleep, WRONG_VALUE } from '../fill';
 import { resolveLabel, resolveSection } from '../labels';
 import { idFor, optionText, type ExtraScan } from '../scan';
 
@@ -133,10 +133,11 @@ function uniqueRow(rows: Element[], wanted: string): Element | null {
 async function fillPicker(input: HTMLInputElement, picker: Element, wanted: string): Promise<FillOutcome> {
   const doc = input.ownerDocument;
   const before = new Set(pickerRows(doc));
+  input.focus();
   setNativeValue(input, wanted);
   fire(input, 'input');
-  // workday-notes.md: "Typing alone shows nothing. Enter in that input runs the search."
-  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  // workday-notes.md: "Typing alone shows nothing. Enter in that input runs the search." A keydown with only key 'Enter' did not.
+  pressKey(input, 'Enter');
   const rows = await waitFor(() => {
     const shown = pickerRows(doc).filter((row) => !before.has(row));
     return shown.length > 0 ? shown : null;
@@ -145,7 +146,7 @@ async function fillPicker(input: HTMLInputElement, picker: Element, wanted: stri
   const leaves = (rows ?? []).filter((row) => row.querySelector(LEAF) !== null);
   const match = uniqueRow(leaves, wanted);
   if (!match) {
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    pressKey(input, 'Escape');
     setNativeValue(input, '');
     fire(input, 'input');
     return OPTION_NOT_FOUND;

@@ -99,8 +99,9 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
       }
 
       // "Typing alone shows nothing. Enter in that input runs the search." The captured results show whatever was typed.
-      const inSchool = target instanceof HTMLInputElement && fieldKey(target) === 'formField-school';
-      if (event.key !== 'Enter' || !inSchool || !schoolResults) return;
+      // "A synthetic keydown with only key 'Enter' did not run the search": only keyCode 13 on the focused input does.
+      const inSchool = target instanceof HTMLInputElement && fieldKey(target) === 'formField-school' && doc.activeElement === target;
+      if (event.keyCode !== 13 || !inSchool || !schoolResults) return;
       if (Array.from(doc.querySelectorAll(RESULTS_SELECTOR)).some(isResults)) return;
       doc.body.append(doc.importNode(schoolResults, true));
     },

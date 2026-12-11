@@ -25,6 +25,7 @@ Observed on one live Workday tenant (renamed Acme) on 2026-12-10 and 2026-12-11.
 - A chosen value shows as a pill: `ul[data-automation-id="selectedItemList"]`, then `li[data-automation-id="menuItem"]`, then `div[id^="pill-"]` with aria-label "<value>, press delete to clear value." (captured in workday-phonecode-pill.html). The pill element has `role="option"`, so a pill counts as an option when nothing is open.
 - `promptAriaInstruction` reads "1 item selected, <value>" when a pill exists.
 - Escape closed the result list.
+- Live check (Task 4b): a synthetic keydown with only key 'Enter' did not run the search; the owner had to type and press Enter. The fix focuses the input and sends keydown, keypress and keyup with key 'Enter', code 'Enter', keyCode and which 13; untested live until the owner reruns.
 
 ## Rows (My Experience)
 

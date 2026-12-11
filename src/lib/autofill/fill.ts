@@ -54,6 +54,16 @@ export function fire(el: Element, type: string): void {
   el.dispatchEvent(new Event(type, { bubbles: true }));
 }
 
+const KEY_CODES = { Enter: 13, Escape: 27 } as const;
+
+// The keydown, keypress and keyup a real key press sends, with key, code, keyCode and which set
+export function pressKey(el: Element, key: keyof typeof KEY_CODES): void {
+  const keyCode = KEY_CODES[key];
+  for (const type of ['keydown', 'keypress', 'keyup']) {
+    el.dispatchEvent(new KeyboardEvent(type, { key, code: key, keyCode, which: keyCode, bubbles: true, cancelable: true }));
+  }
+}
+
 // The pointer and mouse events a real click sends, which open most custom dropdowns
 export function mouseSequence(el: Element): void {
   for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
@@ -163,7 +173,7 @@ async function fillCombobox(el: Element, wanted: string[]): Promise<FillOutcome>
     setNativeValue(el, priorText);
     fire(el, 'input');
   }
-  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  pressKey(el, 'Escape');
   return OPTION_NOT_FOUND;
 }
 

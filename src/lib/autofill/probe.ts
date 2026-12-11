@@ -1,5 +1,5 @@
 import type { ScannedField } from '../types';
-import { candidateOptions, fire, mouseSequence, setNativeValue, sleep } from './fill';
+import { candidateOptions, fire, mouseSequence, pressKey, setNativeValue, sleep } from './fill';
 import { listboxesOf } from './listbox';
 import { optionText } from './scan';
 
@@ -46,7 +46,7 @@ async function closeList(trigger: Element, before: Set<Element>): Promise<void> 
   const lists = [...listboxesOf(trigger), ...appeared];
   const active = trigger.ownerDocument.activeElement;
   const target = active && lists.some((list) => list.contains(active)) ? active : trigger;
-  target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  pressKey(target, 'Escape');
   await sleep(CLOSE_WAIT_MS);
   if (candidateOptions(trigger, before).some(isShown) && trigger instanceof HTMLElement) trigger.blur();
 }
