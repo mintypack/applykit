@@ -10,14 +10,66 @@ interface TextFieldProps {
   onChange: (value: string) => void;
   onBlur: () => void;
   type?: string;
-  list?: string;
 }
 
-function TextField({ label, value, onChange, onBlur, type = 'text', list }: TextFieldProps) {
+function TextField({ label, value, onChange, onBlur, type = 'text' }: TextFieldProps) {
   return (
     <label className="field">
       <span>{label}</span>
-      <input type={type} list={list} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
+      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
+    </label>
+  );
+}
+
+const DECLINE = 'Prefer not to say';
+
+// Standard US self-identification wording, so site options match the stored value
+const EEO_FIELDS: { key: keyof Profile['eeo']; label: string; choices: string[] }[] = [
+  { key: 'gender', label: 'Gender', choices: ['Male', 'Female', 'Non-binary', DECLINE] },
+  {
+    key: 'race',
+    label: 'Race',
+    choices: [
+      'American Indian or Alaska Native',
+      'Asian',
+      'Black or African American',
+      'Native Hawaiian or Other Pacific Islander',
+      'White',
+      'Two or More Races',
+      DECLINE,
+    ],
+  },
+  { key: 'hispanicLatino', label: 'Hispanic or Latino', choices: ['Yes', 'No', DECLINE] },
+  {
+    key: 'veteran',
+    label: 'Veteran status',
+    choices: [
+      'I am not a protected veteran',
+      'I identify as one or more of the classifications of protected veteran',
+      DECLINE,
+    ],
+  },
+  {
+    key: 'disability',
+    label: 'Disability status',
+    choices: ['Yes, I have a disability (or previously had a disability)', 'No, I do not have a disability', DECLINE],
+  },
+];
+
+// A stored value outside the choices stays selectable so it is never dropped
+function ChoiceSelect({ label, choices, value, onChange }: { label: string; choices: string[]; value: string; onChange: (value: string) => void }) {
+  const options = value !== '' && !choices.includes(value) ? [...choices, value] : choices;
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Not set</option>
+        {options.map((choice) => (
+          <option key={choice} value={choice}>
+            {choice}
+          </option>
+        ))}
+      </select>
     </label>
   );
 }
@@ -219,44 +271,15 @@ export function ProfileTab() {
 
       <section className="section">
         <h2>Demographics</h2>
-        <datalist id="eeo-suggestions">
-          <option value="Prefer not to say" />
-        </datalist>
-        <TextField
-          label="Gender"
-          list="eeo-suggestions"
-          value={profile.eeo.gender}
-          onChange={(value) => edit((draft) => (draft.eeo.gender = value))}
-          onBlur={save}
-        />
-        <TextField
-          label="Race"
-          list="eeo-suggestions"
-          value={profile.eeo.race}
-          onChange={(value) => edit((draft) => (draft.eeo.race = value))}
-          onBlur={save}
-        />
-        <TextField
-          label="Hispanic or Latino"
-          list="eeo-suggestions"
-          value={profile.eeo.hispanicLatino}
-          onChange={(value) => edit((draft) => (draft.eeo.hispanicLatino = value))}
-          onBlur={save}
-        />
-        <TextField
-          label="Veteran status"
-          list="eeo-suggestions"
-          value={profile.eeo.veteran}
-          onChange={(value) => edit((draft) => (draft.eeo.veteran = value))}
-          onBlur={save}
-        />
-        <TextField
-          label="Disability status"
-          list="eeo-suggestions"
-          value={profile.eeo.disability}
-          onChange={(value) => edit((draft) => (draft.eeo.disability = value))}
-          onBlur={save}
-        />
+        {EEO_FIELDS.map(({ key, label, choices }) => (
+          <ChoiceSelect
+            key={key}
+            label={label}
+            choices={choices}
+            value={profile.eeo[key]}
+            onChange={(value) => commit(edit((draft) => (draft.eeo[key] = value)))}
+          />
+        ))}
       </section>
 
       <section className="section">

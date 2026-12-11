@@ -47,3 +47,24 @@ describe('ProfileTab import', () => {
     expect((await getProfile()).work).toEqual([work]);
   });
 });
+
+describe('ProfileTab demographics', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(cleanup);
+
+  it('offers standard choices and saves the pick', async () => {
+    render(<ProfileTab />);
+    const gender = (await screen.findByLabelText('Gender')) as HTMLSelectElement;
+    expect(gender.tagName).toBe('SELECT');
+    const veteran = screen.getByLabelText('Veteran status') as HTMLSelectElement;
+    expect([...veteran.options].map((o) => o.text)).toContain('I am not a protected veteran');
+    fireEvent.change(gender, { target: { value: 'Female' } });
+    await waitFor(async () => expect((await getProfile()).eeo.gender).toBe('Female'));
+  });
+
+  it('keeps a stored value that is not one of the choices', async () => {
+    await saveProfile({ ...EMPTY_PROFILE, eeo: { ...EMPTY_PROFILE.eeo, race: 'Asian American' } });
+    render(<ProfileTab />);
+    await waitFor(() => expect((screen.getByLabelText('Race') as HTMLSelectElement).value).toBe('Asian American'));
+  });
+});
