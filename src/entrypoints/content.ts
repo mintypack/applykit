@@ -2,6 +2,7 @@ import { listen, send } from '../lib/messaging';
 import { extractPostingText } from '../lib/page/posting';
 import { applyMapping, prepareFrame, showField } from '../lib/autofill/frame';
 import { insertIntoField } from '../lib/autofill/insert';
+import { removeDraftButtons, showDraftButtons } from '../lib/autofill/draftButtons';
 
 const MIN_FRAME_SIZE = 50;
 
@@ -26,10 +27,15 @@ export default defineContentScript({
     listen({
       'frame:prepare': async ({ profile, resumeId, frameId: id }) => {
         frameId = id;
+        removeDraftButtons();
         if (isTinyChildFrame()) return null;
         return prepareFrame({ profile, resumeId, getResume: (id) => send('resume:pdf', { resumeId: id }) });
       },
-      'frame:apply': ({ results }) => applyMapping(results, learnAnswer),
+      'frame:apply': async ({ results }) => {
+        const report = await applyMapping(results, learnAnswer);
+        showDraftButtons(report.questions);
+        return report;
+      },
       'page:text': async () => extractPostingText(document),
       'frame:insert': ({ id, text }) => insertIntoField(id, text),
       'frame:show': async ({ id }) => {

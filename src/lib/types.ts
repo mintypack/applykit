@@ -132,6 +132,11 @@ export interface PrepareResult {
 }
 
 export type Framed<T> = T & { frameId: number };
+// A Draft button the owner pressed on the page, kept for the panel as draftRequest:<tabId>
+export interface DraftRequest {
+  frameId: number;
+  id: string;
+}
 export interface ErrorLine {
   message: string;
   hint?: string;

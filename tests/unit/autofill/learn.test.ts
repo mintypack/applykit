@@ -287,4 +287,18 @@ describe('learned value by kind', () => {
     await wait(150);
     expect(onLearn).toHaveBeenCalledExactlyOnceWith(idOf(fields, 'Language you speak at work'), 'Spanish');
   });
+  it('events from a Draft host are not the owner using a field', async () => {
+    document.body.innerHTML = `
+      <label for="pick">Language you speak at work</label>
+      <div id="pick" role="combobox" tabindex="0" aria-controls="pick-list"><span>Select One</span><span data-applykit-draft></span></div>
+      <ul id="pick-list" role="listbox"><li role="option">English</li><li role="option">Spanish</li></ul>`;
+    const onLearn = vi.fn();
+    armAll(onLearn);
+    el('#pick span').textContent = 'Spanish';
+
+    click(el('[data-applykit-draft]'));
+    focusout(el('#pick'));
+    await wait(150);
+    expect(onLearn).not.toHaveBeenCalled();
+  });
 });

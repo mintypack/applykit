@@ -1,4 +1,5 @@
 import type { FieldKind, ScannedField } from '../types';
+import { DRAFT_HOST_ATTR } from './draftHost';
 import { GENERIC_PLACEHOLDER, resolveOptionLabel } from './labels';
 import { listboxesOf } from './listbox';
 import { shownValue } from './probe';
@@ -104,9 +105,15 @@ function onCombobox(entry: Armed, event: Event, path: EventTarget[], inField: bo
   }
 }
 
+function fromDraftHost(path: EventTarget[]): boolean {
+  return path.some((node) => node instanceof Element && node.hasAttribute(DRAFT_HOST_ATTR));
+}
+
 function handle(event: Event): void {
   if (event.isTrusted !== true) return;
   const path = event.composedPath();
+  // A Draft button is Applykit's own, so using it is not the owner using a field
+  if (fromDraftHost(path)) return;
   for (const entry of armed) {
     const inField = entry.els.some((el) => path.includes(el));
     switch (entry.field.kind) {

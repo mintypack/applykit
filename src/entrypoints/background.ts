@@ -31,7 +31,7 @@ import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/res
 import { getSettings } from '@/lib/storage/settings';
 import { keepAlive } from '@/lib/keepAlive';
 import type { Browser } from 'wxt/browser';
-import type { AutofillReport, CheckItem, FilledField, Framed, MemoryNote, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
+import type { AutofillReport, CheckItem, DraftRequest, FilledField, Framed, MemoryNote, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
 
 declare global {
   // Set only in e2e builds
@@ -113,6 +113,29 @@ function clearReportOnNewPath(tabId: number, url: string): Promise<void> {
 
 function draftsKey(tabId: number): string {
   return `drafts:${tabId}`;
+}
+
+function draftRequestKey(tabId: number): string {
+  return `draftRequest:${tabId}`;
+}
+
+// Opens the panel for a Draft button on the page and leaves the request for the panel to act on.
+// Only content scripts, which always have a tab, are let through to send this.
+async function openDraft({ id }: MessageMap['draft:open'][0], sender: Browser.runtime.MessageSender): Promise<Reply<'draft:open'>> {
+  const opening = browser.sidePanel.open({ windowId: sender.tab!.windowId });
+  const opened = opening.then(
+    () => true,
+    (error: unknown) => {
+      logFailure('could not open the side panel for a draft', error);
+      return false;
+    },
+  );
+  const tabId = sender.tab?.id;
+  if (tabId !== undefined && sender.frameId !== undefined) {
+    const request: DraftRequest = { frameId: sender.frameId, id };
+    await browser.storage.session.set({ [draftRequestKey(tabId)]: request });
+  }
+  return { opened: await opened };
 }
 
 function postingKey(tabId: number): string {
@@ -337,6 +360,7 @@ export default defineBackground(() => {
           const posting = stored ? { title: stored.title, text: stored.text } : null;
           return makeDraft({ question, maxLength, note, posting });
         }),
+      'draft:open': (payload, sender) => openDraft(payload, sender),
       'draft:insert': (payload) => logged('draft:insert failed', () => insertDraft(payload)),
       'autofill:run': ({ tabId, resumeId }) => logged('autofill:run failed', () => runAutofillOnce(tabId, resumeId)),
       'autofill:show': ({ tabId, frameId, id }) =>
@@ -365,7 +389,7 @@ export default defineBackground(() => {
 
   browser.tabs.onRemoved.addListener((tabId) => {
     browser.storage.session
-      .remove([sourceKey(tabId), postingKey(tabId), lockKey(tabId), draftsKey(tabId)])
+      .remove([sourceKey(tabId), postingKey(tabId), lockKey(tabId), draftsKey(tabId), draftRequestKey(tabId)])
       .catch((error: unknown) => logFailure('could not clear the tab state', error));
   });
 

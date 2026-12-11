@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { FIELD_NOT_FOUND } from '@/lib/autofill/notFound';
 import { send } from '@/lib/messaging';
-import type { DraftReply, ErrorLine, Framed, Posting, QuestionItem } from '@/lib/types';
+import type { DraftReply, DraftRequest, ErrorLine, Framed, Posting, QuestionItem } from '@/lib/types';
 
 const SHORTER_NOTE = 'Make it shorter, about half as long';
 const NO_POSTING = 'No posting captured, so drafts use only your profile and master.';
@@ -21,7 +21,11 @@ function draftsKey(tabId: number): string {
   return `drafts:${tabId}`;
 }
 
-function entryKey(item: Framed<QuestionItem>): string {
+function draftRequestKey(tabId: number): string {
+  return `draftRequest:${tabId}`;
+}
+
+function entryKey(item: { frameId: number; id: string }): string {
   return `${item.frameId}:${item.id}`;
 }
 
@@ -38,10 +42,12 @@ interface CardProps {
   tabId: number;
   item: Framed<QuestionItem>;
   stored: StoredDraft | undefined;
+  // Changes each time a Draft button on the page asks for this card
+  requested: number | undefined;
   onChange: (next: StoredDraft) => void;
 }
 
-function Card({ tabId, item, stored, onChange }: CardProps) {
+function Card({ tabId, item, stored, requested, onChange }: CardProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorLine | null>(null);
   const [inserted, setInserted] = useState(false);
@@ -49,6 +55,8 @@ function Card({ tabId, item, stored, onChange }: CardProps) {
   const [note, setNote] = useState('');
   const noteId = `${cardId(item.frameId, item.id)}-note`;
   const textId = `${cardId(item.frameId, item.id)}-text`;
+  const cardRef = useRef<HTMLDivElement>(null);
+  const handledRequest = useRef<number | undefined>(undefined);
 
   const typedNote = noteOpen ? note.trim() || null : null;
 
@@ -93,11 +101,19 @@ function Card({ tabId, item, stored, onChange }: CardProps) {
     }
   };
 
+  // A request from the page shows the card and drafts it, unless it already has a draft or one is on the way
+  useEffect(() => {
+    if (requested === undefined || handledRequest.current === requested) return;
+    handledRequest.current = requested;
+    cardRef.current?.scrollIntoView({ block: 'center' });
+    if (!stored && !busy) void make(typedNote);
+  }, [requested]);
+
   const length = stored?.text.length ?? 0;
   const over = item.maxLength !== null && length > item.maxLength;
 
   return (
-    <div className="answer-card" id={cardId(item.frameId, item.id)}>
+    <div className="answer-card" id={cardId(item.frameId, item.id)} ref={cardRef}>
       <div>
         {item.label}
         {item.maxLength !== null && <small>{`Limit ${item.maxLength} characters`}</small>}
@@ -179,22 +195,46 @@ function storeDraft(key: string, entry: string, next: StoredDraft): void {
 
 export function AnswerCards({ tabId, questions, posting }: AnswerCardsProps) {
   const [drafts, setDrafts] = useState<StoredDrafts>({});
+  const [request, setRequest] = useState<{ entry: string; count: number } | null>(null);
   const currentKey = useRef('');
+  const questionsRef = useRef(questions);
+  const requestCount = useRef(0);
   const key = draftsKey(tabId);
   currentKey.current = key;
+  questionsRef.current = questions;
 
   useEffect(() => {
     let alive = true;
+    let loaded = false;
+    let early: DraftRequest | undefined;
+    const requestKey = draftRequestKey(tabId);
     setDrafts({});
-    void browser.storage.session.get(key).then((stored) => {
+    setRequest(null);
+    // Clears a request from the page and points it at its card, if the panel shows one
+    const take = (value: DraftRequest | undefined) => {
+      if (!value) return;
+      browser.storage.session.remove(requestKey).catch((error: unknown) => console.error('Applykit: could not clear the draft request', error));
+      const entry = entryKey(value);
+      if (!questionsRef.current.some((item) => entryKey(item) === entry)) return;
+      requestCount.current += 1;
+      setRequest({ entry, count: requestCount.current });
+    };
+    void browser.storage.session.get([key, requestKey]).then((stored) => {
       if (!alive) return;
-      const loaded = (stored[key] as StoredDrafts | undefined) ?? {};
-      setDrafts((current) => ({ ...loaded, ...current }));
+      const loadedDrafts = (stored[key] as StoredDrafts | undefined) ?? {};
+      setDrafts((current) => ({ ...loadedDrafts, ...current }));
+      loaded = true;
+      take(early ?? (stored[requestKey] as DraftRequest | undefined));
     });
     // The background removes the drafts with the report, so a removal empties the cards
     const onChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      if (area !== 'session') return;
+      const requested = changes[requestKey]?.newValue as DraftRequest | undefined;
+      // A request waits for the stored drafts, so a card that has one is not drafted again
+      if (requested && !loaded) early = requested;
+      else if (requested) take(requested);
       const change = changes[key];
-      if (area !== 'session' || !change || (change.newValue !== undefined && change.newValue !== null)) return;
+      if (!change || (change.newValue !== undefined && change.newValue !== null)) return;
       setDrafts({});
     };
     browser.storage.onChanged.addListener(onChanged);
@@ -202,7 +242,7 @@ export function AnswerCards({ tabId, questions, posting }: AnswerCardsProps) {
       alive = false;
       browser.storage.onChanged.removeListener(onChanged);
     };
-  }, [key]);
+  }, [key, tabId]);
 
   // A change is stored under the tab that asked for it; the cards show it only while that tab is still shown
   const update = (requestKey: string, entry: string, next: StoredDraft) => {
@@ -222,6 +262,7 @@ export function AnswerCards({ tabId, questions, posting }: AnswerCardsProps) {
             tabId={tabId}
             item={item}
             stored={stored?.question === item.label ? stored : undefined}
+            requested={request?.entry === entryKey(item) ? request.count : undefined}
             onChange={(next) => update(key, entryKey(item), next)}
           />
         );

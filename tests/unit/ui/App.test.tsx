@@ -1,0 +1,55 @@
+import 'fake-indexeddb/auto';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser, type Browser } from 'wxt/browser';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { App } from '../../../src/entrypoints/sidepanel/App';
+import * as messaging from '../../../src/lib/messaging';
+import type { AutofillReport } from '../../../src/lib/types';
+
+const TAB_ID = 5;
+const REPORT: AutofillReport = {
+  filled: [],
+  toCheck: [],
+  questions: [
+    { frameId: 0, id: 'af-2', label: 'Anything else?', maxLength: null },
+    { frameId: 3, id: 'af-9', label: 'Why this role?', maxLength: 500 },
+  ],
+  errors: [],
+  at: 1,
+};
+
+describe('App', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    // The fake browser has no current window, so the active tab query is stubbed
+    vi.spyOn(browser.tabs, 'query').mockImplementation(async () => [
+      { id: TAB_ID, title: 'Engineer', url: 'https://jobs.example.com/apply' } as Browser.tabs.Tab,
+    ]);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('panel switches to Apply and opens the requested card', async () => {
+    await browser.storage.session.set({ [`report:${TAB_ID}`]: REPORT });
+    const sendSpy = vi
+      .spyOn(messaging, 'send')
+      .mockImplementation((async (type: string) => (type === 'draft:make' ? { ok: true, text: 'Because.', unverified: [] } : null)) as typeof messaging.send);
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Profile' }));
+    expect(screen.getByRole('tab', { name: 'Profile' }).getAttribute('aria-selected')).toBe('true');
+
+    await browser.storage.session.set({ [`draftRequest:${TAB_ID}`]: { frameId: 3, id: 'af-9' } });
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Apply' }).getAttribute('aria-selected')).toBe('true'));
+    expect(await screen.findByDisplayValue('Because.')).toBeTruthy();
+    expect(sendSpy.mock.calls.filter(([type]) => type === 'draft:make')).toEqual([
+      ['draft:make', { tabId: TAB_ID, question: 'Why this role?', maxLength: 500, note: null }],
+    ]);
+    expect(scrolled.mock.contexts).toContain(document.getElementById('answer-3-af-9'));
+    await waitFor(async () => expect((await browser.storage.session.get(`draftRequest:${TAB_ID}`))[`draftRequest:${TAB_ID}`]).toBeUndefined());
+  });
+});

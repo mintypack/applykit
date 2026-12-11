@@ -131,6 +131,35 @@ describe('background', () => {
     expect(reply).toEqual({ __error: 'Not allowed from a page' });
   });
 
+  it('open is called before any await', async () => {
+    const listener = startBackground(async () => null);
+    let settle: (opened: boolean) => void = () => undefined;
+    const open = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          settle = (opened) => (opened ? resolve() : reject(new Error('No user gesture')));
+        }),
+    );
+    Object.assign(browser.sidePanel, { open });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const pageSender = { id: browser.runtime.id, url: 'https://jobs.example.com/apply', tab: { id: 5, windowId: 2 }, frameId: 3 };
+
+    const sendResponse = vi.fn();
+    listener({ type: 'draft:open', id: 'af-9' }, pageSender, sendResponse);
+    expect(open).toHaveBeenCalledWith({ windowId: 2 });
+    await vi.waitFor(async () => expect((await browser.storage.session.get('draftRequest:5'))['draftRequest:5']).toEqual({ frameId: 3, id: 'af-9' }));
+    expect(sendResponse).not.toHaveBeenCalled();
+    settle(true);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ opened: true }));
+
+    const refused = vi.fn();
+    listener({ type: 'draft:open', id: 'af-10' }, pageSender, refused);
+    expect(open).toHaveBeenCalledTimes(2);
+    settle(false);
+    await vi.waitFor(() => expect(refused).toHaveBeenCalledWith({ opened: false }));
+    expect((await browser.storage.session.get('draftRequest:5'))['draftRequest:5']).toEqual({ frameId: 3, id: 'af-10' });
+  });
+
   it("unreachable top frame reports Applykit can't run on this page", async () => {
     const tab = await browser.tabs.create({ url: 'chrome://extensions/' });
     setFrames([{ frameId: 0, url: 'chrome://extensions/' }]);
@@ -513,12 +542,17 @@ describe('posting capture', () => {
     expect(await storedPosting(tab.id!)).toEqual(reply);
   });
 
-  it('closing the tab removes the posting and its lock', async () => {
+  it('closing the tab removes the posting, its lock and a draft request', async () => {
     startBackground(async () => null);
-    await browser.storage.session.set({ 'posting:9': { url: URL_DESC, title: 'T', text: 'x', at: 1 }, 'postingLocked:9': true });
+    await browser.storage.session.set({
+      'posting:9': { url: URL_DESC, title: 'T', text: 'x', at: 1 },
+      'postingLocked:9': true,
+      'draftRequest:9': { frameId: 0, id: 'af-1' },
+    });
     await fakeBrowser.tabs.onRemoved.trigger(9, {} as Parameters<Parameters<typeof browser.tabs.onRemoved.addListener>[0]>[1]);
     await vi.waitFor(async () => expect(await storedPosting(9)).toBeUndefined());
     expect((await browser.storage.session.get('postingLocked:9'))['postingLocked:9']).toBeUndefined();
+    expect((await browser.storage.session.get('draftRequest:9'))['draftRequest:9']).toBeUndefined();
   });
 });
 

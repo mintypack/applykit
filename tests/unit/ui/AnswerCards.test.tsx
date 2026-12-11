@@ -239,4 +239,48 @@ describe('AnswerCards', () => {
     const second = (await browser.storage.session.get('drafts:6'))['drafts:6'] as Record<string, { text: string }>;
     expect(second['0:af-9']?.text).toBe('Tab six draft');
   });
+  it('a request stored before mount starts that card once and is cleared', async () => {
+    const sendSpy = mockSend({ 'draft:make': draftReply('Fits well.') });
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+    await browser.storage.session.set({ [`draftRequest:${TAB_ID}`]: { frameId: 3, id: 'af-12' } });
+    render(<AnswerCards tabId={TAB_ID} questions={[WHY, TEAM]} posting={POSTING} />);
+
+    expect(await screen.findByDisplayValue('Fits well.')).toBeTruthy();
+    expect(scrolled.mock.contexts).toContain(document.getElementById('answer-3-af-12'));
+    await waitFor(async () => expect((await browser.storage.session.get(`draftRequest:${TAB_ID}`))[`draftRequest:${TAB_ID}`]).toBeUndefined());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sendSpy.mock.calls).toEqual([['draft:make', { tabId: TAB_ID, question: TEAM.label, maxLength: null, note: null }]]);
+  });
+
+  it('a request for an id with no card is cleared and drafts nothing', async () => {
+    const sendSpy = mockSend({ 'draft:make': draftReply('Nope.') });
+    render(<AnswerCards tabId={TAB_ID} questions={[WHY]} posting={POSTING} />);
+    await browser.storage.session.set({ [`draftRequest:${TAB_ID}`]: { frameId: 0, id: 'af-404' } });
+
+    await waitFor(async () => expect((await browser.storage.session.get(`draftRequest:${TAB_ID}`))[`draftRequest:${TAB_ID}`]).toBeUndefined());
+    expect(sendSpy).not.toHaveBeenCalled();
+  });
+
+  it('a request for a card that already has a draft scrolls to it and keeps the text', async () => {
+    const sendSpy = mockSend({ 'draft:make': draftReply('Replaced.') });
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+    await browser.storage.session.set({ [`drafts:${TAB_ID}`]: { '0:af-9': { question: 'Why this role?', text: 'Mine', draft: 'Mine', unverified: [] } } });
+    render(<AnswerCards tabId={TAB_ID} questions={[WHY]} posting={POSTING} />);
+    expect(await screen.findByDisplayValue('Mine')).toBeTruthy();
+
+    await browser.storage.session.set({ [`draftRequest:${TAB_ID}`]: { frameId: 0, id: 'af-9' } });
+    await waitFor(() => expect(scrolled.mock.contexts).toContain(document.getElementById('answer-0-af-9')));
+    await waitFor(async () => expect((await browser.storage.session.get(`draftRequest:${TAB_ID}`))[`draftRequest:${TAB_ID}`]).toBeUndefined());
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('Mine')).toBeTruthy();
+  });
+
+  it("another tab's request is left alone", async () => {
+    const sendSpy = mockSend({ 'draft:make': draftReply('Nope.') });
+    render(<AnswerCards tabId={TAB_ID} questions={[WHY]} posting={POSTING} />);
+    await browser.storage.session.set({ 'draftRequest:6': { frameId: 0, id: 'af-9' } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect((await browser.storage.session.get('draftRequest:6'))['draftRequest:6']).toEqual({ frameId: 0, id: 'af-9' });
+  });
 });
