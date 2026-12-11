@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { DRAFT_ANSWER, startFakeLlm, type FakeLlm } from './fake-llm';
 import { emulationScript } from '../helpers/workday-emulation';
+import { minimalPdf } from '../helpers/minimalPdf';
 import { DRAFT_HOST_ATTR } from '../../src/lib/autofill/draftHost';
 import type { AutofillReport, Memory, Profile } from '../../src/lib/types';
 
@@ -91,26 +92,6 @@ function installCounters(): void {
   document.addEventListener('submit', () => events.submits++, true);
 }
 
-// A minimal one-page PDF built in memory so no PDF file lives in the repo
-function buildPdf(): number[] {
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>',
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets: number[] = [];
-  objects.forEach((body, i) => {
-    offsets.push(pdf.length);
-    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
-  });
-  const xref = pdf.length;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets) pdf += `${String(offset).padStart(10, '0')} 00000 n \n`;
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Array.from(Buffer.from(pdf, 'latin1'));
-}
-
 interface StaticServer {
   origin: string;
   close(): Promise<void>;
@@ -177,7 +158,7 @@ test.beforeAll(async ({}, testInfo) => {
         pdf: { name: pdfName, type: 'application/pdf', bytes },
       });
     },
-    { profile: PROFILE, baseUrl: llm.baseUrl, pdfBytes: buildPdf(), pdfName: PDF_NAME },
+    { profile: PROFILE, baseUrl: llm.baseUrl, pdfBytes: Array.from(minimalPdf([])), pdfName: PDF_NAME },
   );
 });
 

@@ -4,9 +4,11 @@ import {
   addResume,
   deleteResume,
   getDefaultResume,
+  getResumePdf,
   getResumePdfWire,
   listResumes,
   setDefaultResume,
+  setResumeText,
 } from '../../../src/lib/storage/resumes';
 
 beforeEach(async () => {
@@ -107,5 +109,18 @@ describe('resume store', () => {
     await deleteResume('missing');
     expect((await getDefaultResume())?.id).toBe(a.id);
     expect(await listResumes()).toHaveLength(1);
+  });
+
+  it('resumes storage keeps text and bytes', async () => {
+    const plain = await addResume({ name: 'A', tex: 'x', text: 'one two' });
+    expect((await listResumes()).find((r) => r.id === plain.id)?.text).toBe('one two');
+    await setResumeText(plain.id, 'new text');
+    expect((await listResumes()).find((r) => r.id === plain.id)?.text).toBe('new text');
+    expect(await getResumePdf(plain.id)).toBeNull();
+    const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
+    const withPdf = await addResume({ name: 'B', pdf: { name: 'b.pdf', type: 'application/pdf', bytes } });
+    const pdf = await getResumePdf(withPdf.id);
+    expect(pdf?.bytes.byteLength).toBe(4);
+    expect([...new Uint8Array(pdf!.bytes)]).toEqual([1, 2, 3, 4]);
   });
 });

@@ -50,6 +50,7 @@ export interface Resume {
   pdfName: string | null;
   tex: string | null;
   updatedAt: number;
+  text?: string; // undefined until extracted, '' when nothing readable
 }
 export interface ResumePdf {
   name: string;

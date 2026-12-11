@@ -27,7 +27,7 @@ export async function getDefaultResume(): Promise<Resume | null> {
   return all.find((r) => r.isDefault) ?? null;
 }
 
-export async function addResume(input: { name: string; pdf?: ResumePdf; tex?: string }): Promise<Resume> {
+export async function addResume(input: { name: string; pdf?: ResumePdf; tex?: string; text?: string }): Promise<Resume> {
   return withDb(async (db) => {
     const tx = db.transaction([RESUMES, PDFS], 'readwrite');
     const resumes = tx.objectStore(RESUMES);
@@ -38,6 +38,7 @@ export async function addResume(input: { name: string; pdf?: ResumePdf; tex?: st
       pdfName: input.pdf?.name ?? null,
       tex: input.tex ?? null,
       updatedAt: Date.now(),
+      ...(input.text !== undefined && { text: input.text }),
     };
     await resumes.put(resume);
     if (input.pdf) await tx.objectStore(PDFS).put(input.pdf, resume.id);
@@ -74,8 +75,23 @@ export async function deleteResume(id: string): Promise<void> {
   });
 }
 
-export async function getResumePdfWire(id: string): Promise<ResumePdfWire | null> {
+export async function setResumeText(id: string, text: string): Promise<void> {
+  await withDb(async (db) => {
+    const tx = db.transaction(RESUMES, 'readwrite');
+    const store = tx.objectStore(RESUMES);
+    const resume: Resume | undefined = await store.get(id);
+    if (resume) await store.put({ ...resume, text });
+    await tx.done;
+  });
+}
+
+export async function getResumePdf(id: string): Promise<ResumePdf | null> {
   const pdf: ResumePdf | undefined = await withDb((db) => db.get(PDFS, id));
+  return pdf ?? null;
+}
+
+export async function getResumePdfWire(id: string): Promise<ResumePdfWire | null> {
+  const pdf = await getResumePdf(id);
   if (!pdf) return null;
   return { name: pdf.name, type: pdf.type, base64: toBase64(pdf.bytes) };
 }

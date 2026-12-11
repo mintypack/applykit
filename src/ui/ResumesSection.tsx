@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ensureResumeText, resumeText, wordCount } from '@/lib/resume/text';
 import { addResume, deleteResume, listResumes, setDefaultResume } from '@/lib/storage/resumes';
 import type { Resume, ResumePdf } from '@/lib/types';
+
+const NO_TEXT = 'No text found in this PDF. Scoring needs a text PDF or the .tex.';
+
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function textSummary(text: string): string {
+  if (text === '') return NO_TEXT;
+  const count = wordCount(text);
+  return `${count} ${count === 1 ? 'word' : 'words'}`;
+}
 
 export function ResumesSection() {
   const [resumes, setResumes] = useState<Resume[]>([]);
@@ -9,8 +22,22 @@ export function ResumesSection() {
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [texFile, setTexFile] = useState<File | null>(null);
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState('');
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => setResumes(await listResumes()), []);
+  // Resumes without stored text get it extracted, and their card updates when it arrives
+  const refresh = useCallback(async () => {
+    const list = await listResumes();
+    setResumes(list);
+    for (const resume of list) {
+      if (resume.text !== undefined) continue;
+      ensureResumeText(resume).then(
+        (text) => setResumes((current) => current.map((r) => (r.id === resume.id ? { ...r, text } : r))),
+        () => undefined,
+      );
+    }
+  }, []);
 
   useEffect(() => {
     void refresh();
@@ -25,46 +52,79 @@ export function ResumesSection() {
   };
 
   const add = async () => {
+    setSaving(true);
     try {
       let pdf: ResumePdf | undefined;
       if (pdfFile) pdf = { name: pdfFile.name, type: pdfFile.type, bytes: await pdfFile.arrayBuffer() };
       const tex = texFile ? await texFile.text() : undefined;
-      await addResume({ name: name.trim(), pdf, tex });
+      const text = await resumeText({ pdf: pdf?.bytes ?? null, tex: tex ?? null });
+      await addResume({ name: name.trim(), pdf, tex, text });
       reset();
       await refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
+    } finally {
+      setSaving(false);
     }
+  };
+
+  const makeDefault = async (id: string) => {
+    setStatus('');
+    try {
+      await setDefaultResume(id);
+    } catch (e) {
+      setStatus(`Couldn't set the default: ${messageOf(e)}`);
+    }
+    await refresh();
+  };
+
+  const remove = async (id: string) => {
+    setConfirmingId(null);
+    setStatus('');
+    try {
+      await deleteResume(id);
+    } catch (e) {
+      setStatus(`Couldn't delete the resume: ${messageOf(e)}`);
+    }
+    await refresh();
   };
 
   return (
     <section className="section">
       <h2>Resumes</h2>
       {resumes.length === 0 && <p className="meta">No resumes yet.</p>}
+      {status && <p className="status bad">{status}</p>}
       {resumes.map((resume) => (
         <div className="card" key={resume.id}>
           <div className="card-title">
             {resume.name} {resume.isDefault && <span className="marker">Default</span>}
           </div>
           <div className="meta">{resume.pdfName ?? 'No PDF'}</div>
-          <div className="row">
-            {!resume.isDefault && (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void setDefaultResume(resume.id).then(refresh)}
-              >
-                Set default
+          {resume.text !== undefined && <div className="meta">{textSummary(resume.text)}</div>}
+          {confirmingId === resume.id ? (
+            <div className="confirm">
+              <p>Delete this resume? This can't be undone.</p>
+              <div className="row">
+                <button type="button" className="btn" onClick={() => void remove(resume.id)}>
+                  Delete
+                </button>
+                <button type="button" className="btn quiet" onClick={() => setConfirmingId(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="row">
+              {!resume.isDefault && (
+                <button type="button" className="btn" onClick={() => void makeDefault(resume.id)}>
+                  Set default
+                </button>
+              )}
+              <button type="button" className="btn quiet" onClick={() => setConfirmingId(resume.id)}>
+                Delete
               </button>
-            )}
-            <button
-              type="button"
-              className="btn quiet"
-              onClick={() => void deleteResume(resume.id).then(refresh)}
-            >
-              Delete
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       ))}
       {adding ? (
@@ -83,7 +143,7 @@ export function ResumesSection() {
           </label>
           {error && <p className="status bad">{error}</p>}
           <div className="row">
-            <button type="button" className="btn" disabled={name.trim() === ''} onClick={() => void add()}>
+            <button type="button" className="btn" disabled={saving || name.trim() === ''} onClick={() => void add()}>
               Save resume
             </button>
             <button type="button" className="btn quiet" onClick={reset}>
