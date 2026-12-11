@@ -218,3 +218,62 @@ export interface MessageMap {
 export type MsgType = keyof MessageMap;
 export type Msg = { [K in MsgType]: { type: K } & MessageMap[K][0] }[MsgType];
 export type Reply<K extends MsgType> = MessageMap[K][1];
+
+export type ActiveStatus = 'Saved' | 'Applied' | 'Screening' | 'Interviewing' | 'Offer';
+export type ClosedStatus = 'Rejected' | 'Ghosted' | 'Withdrawn' | 'Accepted';
+export type Status = ActiveStatus | ClosedStatus;
+
+export interface StatusChange {
+  status: Status;
+  date: string;
+}
+
+export interface Keyword {
+  term: string;
+  variants: string[];
+}
+
+export interface Keywords {
+  title: string;
+  company: string;
+  location: string;
+  high: Keyword[];
+  low: Keyword[];
+}
+
+export interface AppliedResume {
+  resumeId: string;
+  name: string;
+  score: number | null;
+}
+
+export interface GivenAnswer {
+  question: string;
+  answer: string;
+  at: number;
+}
+
+// Empty strings mean unknown for location, jobType, source, postingUrl, applicationUrl and notes.
+export interface Application {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  jobType: string;
+  source: string;
+  postingUrl: string;
+  applicationUrl: string;
+  status: Status;
+  statusDate: string;
+  history: StatusChange[];
+  appliedDate: string | null;
+  archived: boolean;
+  dateArchived: string | null;
+  notes: string;
+  posting: { title: string; text: string } | null;
+  keywords: Keywords | null;
+  resume: AppliedResume | null;
+  answers: GivenAnswer[];
+  createdAt: number;
+  updatedAt: number;
+}

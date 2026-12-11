@@ -1,26 +1,9 @@
-import { openDB } from 'idb';
-import type { IDBPDatabase } from 'idb';
 import type { Resume, ResumePdf, ResumePdfWire } from '../types';
+import { STORES, withDb } from './db';
 
-const DB_NAME = 'applykit';
-const RESUMES = 'resumes';
-const PDFS = 'resumePdfs';
+const RESUMES = STORES.resumes;
+const PDFS = STORES.pdfs;
 const CHUNK = 0x8000;
-
-// A connection is opened per call and closed afterwards, so nothing stale survives a deleted database.
-async function withDb<T>(run: (db: IDBPDatabase) => Promise<T>): Promise<T> {
-  const db = await openDB(DB_NAME, 1, {
-    upgrade(upgrade) {
-      upgrade.createObjectStore(RESUMES, { keyPath: 'id' });
-      upgrade.createObjectStore(PDFS);
-    },
-  });
-  try {
-    return await run(db);
-  } finally {
-    db.close();
-  }
-}
 
 function toBase64(bytes: ArrayBuffer): string {
   const view = new Uint8Array(bytes);
