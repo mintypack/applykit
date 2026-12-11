@@ -12,11 +12,10 @@ import {
   deleteNote,
   dismissRemembered,
   getMemory,
-  pushRemembered,
+  learnAnswer,
   undoRemembered,
   updateAnswer,
   updateNote,
-  upsertAnswer,
 } from '@/lib/storage/memory';
 import { getProfile } from '@/lib/storage/profile';
 import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/resumes';
@@ -153,7 +152,7 @@ function dropLearn(reason: string): null {
 }
 
 // Saves an answer the owner typed over a field from the last run, after re-checking it against the stored report
-function learnAnswer(payload: MessageMap['memory:learnAnswer'][0], sender: Browser.runtime.MessageSender): Promise<null> {
+function handleLearn(payload: MessageMap['memory:learnAnswer'][0], sender: Browser.runtime.MessageSender): Promise<null> {
   const { frameId, id } = payload;
   const tabId = sender.tab?.id;
   if (tabId === undefined) return Promise.resolve(dropLearn('no tab'));
@@ -172,8 +171,7 @@ function learnAnswer(payload: MessageMap['memory:learnAnswer'][0], sender: Brows
     const updated: StoredReport = { ...report, learned: learned + 1 };
     await browser.storage.session.set({ [reportKey(tabId)]: updated });
     const key = savedKey(item.label, item.section);
-    const previous = await upsertAnswer({ question: item.label, section: item.section, key, answer });
-    await pushRemembered({ text: `Remembered: ${item.label}: ${answer}`, undo: { kind: 'answer', key, previous } });
+    await learnAnswer({ question: item.label, section: item.section, key, answer }, `Remembered: ${item.label}: ${answer}`);
     return null;
   });
 }
@@ -236,7 +234,7 @@ export default defineBackground(() => {
       'memory:deleteNote': ({ id }) => memoryWrite(() => deleteNote(id)),
       'memory:saveAnswer': ({ id, answer }) => memoryWrite(() => updateAnswer(id, answer)),
       'memory:deleteAnswer': ({ id }) => memoryWrite(() => deleteAnswer(id)),
-      'memory:learnAnswer': (payload, sender) => logged('memory:learnAnswer failed', () => learnAnswer(payload, sender)),
+      'memory:learnAnswer': (payload, sender) => logged('memory:learnAnswer failed', () => handleLearn(payload, sender)),
       'memory:undo': ({ undoId }) =>
         logged('memory:undo failed', async () => {
           await undoRemembered(undoId);

@@ -237,6 +237,37 @@ describe('learned value by kind', () => {
     expect(onLearn).not.toHaveBeenCalled();
   });
 
+  it('a typed exact option name without a pick is not learned', async () => {
+    document.body.innerHTML = `
+      <label for="lang">Language you speak at work</label>
+      <input id="lang" role="combobox" aria-controls="lang-list">
+      <ul id="lang-list" role="listbox"><li role="option">English</li><li role="option">Spanish</li></ul>`;
+    const onLearn = vi.fn();
+    armAll(onLearn);
+    const input = el<HTMLInputElement>('#lang');
+    input.dispatchEvent(trusted(new KeyboardEvent('keydown', { key: 'E', bubbles: true })));
+    typeInto(input, 'English');
+    await wait(150);
+    expect(onLearn).not.toHaveBeenCalled();
+  });
+
+  it('an input combobox learns the option picked in its list', async () => {
+    document.body.innerHTML = `
+      <label for="lang">Language you speak at work</label>
+      <input id="lang" role="combobox" aria-controls="lang-list">
+      <ul id="lang-list" role="listbox"><li role="option">English</li><li role="option">Spanish</li></ul>`;
+    const input = el<HTMLInputElement>('#lang');
+    const spanish = el('#lang-list li:nth-child(2)');
+    spanish.addEventListener('click', () => (input.value = 'Spanish'));
+    const onLearn = vi.fn();
+    const fields = armAll(onLearn);
+    typeInto(input, 'Spa');
+    click(spanish);
+    await wait(150);
+    focusout(input);
+    expect(onLearn).toHaveBeenCalledExactlyOnceWith(idOf(fields, 'Language you speak at work'), 'Spanish');
+  });
+
   it('a combobox pick is learned after the opening focusout', async () => {
     document.body.innerHTML = `
       <label for="pick">Language you speak at work</label>

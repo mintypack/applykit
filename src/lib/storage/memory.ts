@@ -63,16 +63,39 @@ export function deleteNote(id: string): Promise<void> {
   });
 }
 
+// A time after the given one, so a later write to an answer never ties with the write before it
+function after(at: number | undefined): number {
+  return Math.max(Date.now(), (at ?? 0) + 1);
+}
+
+// Replaces the answer with the same key, or adds it; returns the replaced answer or null, and the stored one
+async function writeAnswer(answer: Omit<SavedAnswer, 'id' | 'at'>): Promise<{ previous: SavedAnswer | null; saved: SavedAnswer }> {
+  const memory = await getMemory();
+  const previous = memory.answers.find((a) => a.key === answer.key) ?? null;
+  const saved: SavedAnswer = { ...answer, id: previous?.id ?? crypto.randomUUID(), at: after(previous?.at) };
+  const others = memory.answers.filter((a) => a.key !== answer.key);
+  const answers = [...others, saved].slice(-MAX_ANSWERS);
+  await saveMemory({ ...memory, answers });
+  return { previous, saved };
+}
+
+async function appendRemembered(full: RememberedEntry): Promise<void> {
+  const list = [...(await getRemembered()), full].slice(-MAX_REMEMBERED);
+  await browser.storage.session.set({ [REMEMBERED_KEY]: list });
+}
+
 // Replaces the answer with the same key and returns it, or adds a new one and returns null
 export function upsertAnswer(answer: Omit<SavedAnswer, 'id' | 'at'>): Promise<SavedAnswer | null> {
+  return serialised(async () => (await writeAnswer(answer)).previous);
+}
+
+// Saves a learned answer and its remembered entry in one write job, both stamped with the answer's time
+export function learnAnswer(answer: Omit<SavedAnswer, 'id' | 'at'>, text: string): Promise<RememberedEntry> {
   return serialised(async () => {
-    const memory = await getMemory();
-    const previous = memory.answers.find((a) => a.key === answer.key) ?? null;
-    const saved: SavedAnswer = { ...answer, id: previous?.id ?? crypto.randomUUID(), at: Date.now() };
-    const others = memory.answers.filter((a) => a.key !== answer.key);
-    const answers = [...others, saved].slice(-MAX_ANSWERS);
-    await saveMemory({ ...memory, answers });
-    return previous;
+    const { previous, saved } = await writeAnswer(answer);
+    const entry: RememberedEntry = { text, undo: { kind: 'answer', key: answer.key, previous }, undoId: crypto.randomUUID(), at: saved.at };
+    await appendRemembered(entry);
+    return entry;
   });
 }
 
@@ -80,7 +103,7 @@ export function upsertAnswer(answer: Omit<SavedAnswer, 'id' | 'at'>): Promise<Sa
 export function updateAnswer(id: string, text: string): Promise<void> {
   return serialised(async () => {
     const memory = await getMemory();
-    const answers = memory.answers.map((a) => (a.id === id ? { ...a, answer: text, at: Date.now() } : a));
+    const answers = memory.answers.map((a) => (a.id === id ? { ...a, answer: text, at: after(a.at) } : a));
     await saveMemory({ ...memory, answers });
   });
 }
@@ -94,9 +117,11 @@ export function deleteAnswer(id: string): Promise<void> {
 
 export function pushRemembered(entry: Omit<RememberedEntry, 'undoId' | 'at'>): Promise<RememberedEntry> {
   return serialised(async () => {
-    const full: RememberedEntry = { ...entry, undoId: crypto.randomUUID(), at: Date.now() };
-    const list = [...(await getRemembered()), full].slice(-MAX_REMEMBERED);
-    await browser.storage.session.set({ [REMEMBERED_KEY]: list });
+    const { undo } = entry;
+    // An answer entry is no older than the answer it records, so undo still recognises that write
+    const answerAt = undo.kind === 'answer' ? ((await getMemory()).answers.find((x) => x.key === undo.key)?.at ?? 0) : 0;
+    const full: RememberedEntry = { ...entry, undoId: crypto.randomUUID(), at: Math.max(Date.now(), answerAt) };
+    await appendRemembered(full);
     return full;
   });
 }

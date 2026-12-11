@@ -80,7 +80,8 @@ function readCombobox(entry: Armed, picked: string | null): void {
   const trigger = entry.els[0];
   if (!trigger || !entry.watching || !armed.includes(entry)) return;
   const value = valueOf(entry.field, entry.els);
-  if (trigger instanceof HTMLInputElement && !knownOptions(entry, picked).has(value)) return;
+  // An input trigger is also the search box, so its text counts only after a pick in the list
+  if (trigger instanceof HTMLInputElement && (picked === null || !knownOptions(entry, picked).has(value))) return;
   if (offer(entry, value)) entry.watching = false;
 }
 

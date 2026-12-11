@@ -287,6 +287,25 @@ describe('background', () => {
       expect((await remembered()).map((e) => e.text)).toEqual(['Remembered: Which team are you joining?: Platform']);
     });
 
+    it('a panel edit queued right after a learn is not erased by undo of that learn', async () => {
+      const listener = startBackground(async () => null);
+      await seedReport();
+      const key = ' | why do you want this job';
+      await fakeBrowser.storage.local.set({ memory: { notes: [], answers: [{ id: 'a1', question: WHY.label, section: '', key, answer: 'Old', at: 1 }] } });
+      let edited = false;
+      // The owner saves an edit the moment the learned answer lands in memory
+      browser.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local' || !('memory' in changes) || edited) return;
+        edited = true;
+        void call(listener, { type: 'memory:saveAnswer', id: 'a1', answer: 'My edit' });
+      });
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-2', answer: 'Because' }, contentSender());
+      await vi.waitFor(async () => expect((await memory()).answers.map((a) => a.answer)).toEqual(['My edit']));
+      const [entry] = await remembered();
+      await call(listener, { type: 'memory:undo', undoId: entry?.undoId });
+      expect((await memory()).answers.map((a) => a.answer)).toEqual(['My edit']);
+    });
+
     it('dismiss drops the entry and keeps the answer', async () => {
       const listener = startBackground(async () => null);
       await seedReport();

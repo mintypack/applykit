@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import {
   addNote,
   deleteAnswer,
   deleteNote,
   getMemory,
+  learnAnswer,
   pushRemembered,
   undoRemembered,
   updateAnswer,
@@ -112,6 +113,44 @@ describe('memory storage', () => {
     expect((await getMemory()).notes.map((n) => n.text)).toEqual(['later']);
     const list = (await fakeBrowser.storage.session.get('remembered')).remembered as unknown[];
     expect(list).toHaveLength(0);
+  });
+
+  it('learnAnswer saves the answer and its entry with one timestamp', async () => {
+    await upsertAnswer(answer('a', 'old'));
+    const entry = await learnAnswer(answer('a', 'new'), 'Remembered: Q a: new');
+    const saved = (await getMemory()).answers[0] as SavedAnswer;
+    expect(saved.answer).toBe('new');
+    expect(entry.at).toBe(saved.at);
+    expect(entry.text).toBe('Remembered: Q a: new');
+    expect(entry.undo).toEqual({ kind: 'answer', key: 'a', previous: expect.objectContaining({ answer: 'old' }) });
+    const list = (await fakeBrowser.storage.session.get('remembered')).remembered as { undoId: string }[];
+    expect(list.map((e) => e.undoId)).toEqual([entry.undoId]);
+  });
+
+  it('an edit in the same millisecond as a learn survives its undo', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      const entry = await learnAnswer(answer('a', 'learned'), 'Remembered: Q a: learned');
+      const saved = (await getMemory()).answers[0] as SavedAnswer;
+      await updateAnswer(saved.id, 'my edit');
+      await undoRemembered(entry.undoId);
+      expect((await getMemory()).answers.map((a) => a.answer)).toEqual(['my edit']);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('undo of an answer rewritten within one millisecond restores the one before', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      await upsertAnswer(answer('a', 'a1'));
+      const previous = await upsertAnswer(answer('a', 'a2'));
+      const entry = await pushRemembered({ text: 'a', undo: { kind: 'answer', key: 'a', previous } });
+      await undoRemembered(entry.undoId);
+      expect((await getMemory()).answers.map((a) => a.answer)).toEqual(['a1']);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('undo of an answer edited later leaves the edit', async () => {
