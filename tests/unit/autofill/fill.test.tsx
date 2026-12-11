@@ -201,6 +201,17 @@ describe('fillElement', () => {
     expect(picked).toHaveBeenCalledOnce();
   });
 
+  it('clicks a real choice that starts like a placeholder', async () => {
+    document.body.innerHTML = `
+      <div id="cb" role="combobox" aria-controls="lb" tabindex="0">Select One</div>
+      <ul id="lb" role="listbox"><li role="option" aria-disabled="true">Select One</li><li role="option">Choose not to disclose</li></ul>`;
+    const picked = vi.fn();
+    document.querySelectorAll('li')[1]?.addEventListener('click', picked);
+    const result = await fillElement([el('#cb')], 'combobox', { kind: 'option', option: 'Choose not to disclose' });
+    expect(result).toEqual({ ok: true });
+    expect(picked).toHaveBeenCalledOnce();
+  });
+
   it('does not expand a text value that has no alternatives', async () => {
     document.body.innerHTML = `
       <div id="cb" role="combobox" aria-controls="lb" tabindex="0">Choose</div>

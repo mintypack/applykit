@@ -14,7 +14,7 @@ export interface ScanResult {
 }
 
 const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
-export const PLACEHOLDER_OPTION = /^(select|choose|please|--)/i;
+export const PLACEHOLDER_OPTION = /^(select|choose)( one| an? \w+)?\W*$|^please (select|choose)\b|^--/i;
 const CANDIDATE_SELECTOR = 'input, select, textarea, [role="combobox"], button[aria-haspopup="listbox"]';
 
 let nextId = 1;

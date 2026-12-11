@@ -205,6 +205,12 @@ describe('scanFields on custom.html', () => {
     expect(scanFields(document, { checkGeometry: false }).fields[0]).toMatchObject({ label: 'State', hasValue: true, typeable: false });
   });
 
+  it('a native select showing a real choice that starts like a placeholder has a value', () => {
+    document.body.innerHTML =
+      '<label for="g">Gender</label><select id="g"><option value="">-- Choose --</option><option value="n" selected>Choose not to disclose</option></select>';
+    expect(scanFields(document, { checkGeometry: false }).fields[0]).toMatchObject({ hasValue: true });
+  });
+
   it('Select One is not a value', () => {
     document.body.innerHTML = '<label for="state">State</label><button id="state" type="button" aria-haspopup="listbox">Select One</button>';
     expect(scanFields(document, { checkGeometry: false }).fields[0]).toMatchObject({ label: 'State', hasValue: false });

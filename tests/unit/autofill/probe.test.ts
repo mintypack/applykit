@@ -98,6 +98,18 @@ describe('probeOptions', () => {
     expect(result.options).toEqual(['Alpha']);
   });
 
+  it('keeps real choices that start like a placeholder', async () => {
+    const { button, list } = lazyButton([]);
+    button.addEventListener('click', () => {
+      list.innerHTML = ['Select One', 'Select...', 'Please select', '-- Choose --', 'Choose not to disclose', 'Please do not contact me', 'Selected by recruiter']
+        .map((text) => `<li role="option">${text}</li>`)
+        .join('');
+    });
+    const { field, els } = scanned('#pick');
+    const result = await settle(probeOptions(field, els));
+    expect(result.options).toEqual(['Choose not to disclose', 'Please do not contact me', 'Selected by recruiter']);
+  });
+
   it('reads the 21 choices from workday-source-open.html and not Select One', async () => {
     document.documentElement.innerHTML = readFileSync(resolve(__dirname, '../../fixtures/forms/workday-source-open.html'), 'utf8');
     const { field, els } = scanned('#source--source');
