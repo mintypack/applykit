@@ -1,0 +1,112 @@
+import 'fake-indexeddb/auto';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { listApplications, saveApplication, saveApplications } from '../../../src/lib/storage/applications';
+import { newApplication } from '../../../src/lib/tracker/status';
+import type { Application, Status } from '../../../src/lib/types';
+import { TrackerTab } from '../../../src/ui/TrackerTab';
+
+function app(title: string, company: string, status: Status = 'Applied', statusDate = '2026-12-01'): Application {
+  return newApplication({ title, company, status, statusDate }, '2026-12-01');
+}
+
+describe('TrackerTab', () => {
+  beforeEach(async () => {
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.deleteDatabase('applykit');
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  });
+  afterEach(cleanup);
+
+  it('lists jobs with counts per filter', async () => {
+    await saveApplications([
+      app('A1', 'Acme'),
+      app('A2', 'Acme'),
+      app('A3', 'Acme'),
+      app('R1', 'Initech', 'Rejected'),
+      app('R2', 'Initech', 'Rejected'),
+      app('S1', 'Umbrella', 'Saved'),
+    ]);
+    render(<TrackerTab />);
+    expect(await screen.findByText('6 jobs')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Applied 3' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Saved 1' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Offer 0' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Closed 2' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('hides the Saved filter when nothing is saved', async () => {
+    await saveApplication(app('A1', 'Acme'));
+    render(<TrackerTab />);
+    await screen.findByText('1 jobs');
+    expect(screen.queryByRole('button', { name: /^Saved/ })).toBeNull();
+  });
+
+  it('search narrows by company or title', async () => {
+    await saveApplications([app('Engineer', 'Globex'), app('Designer', 'Globex'), app('Engineer', 'Acme')]);
+    render(<TrackerTab />);
+    await screen.findByText('3 jobs');
+    fireEvent.change(screen.getByPlaceholderText('Search company or title'), { target: { value: 'glob' } });
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(within(row).getByText(/Globex/)).toBeTruthy();
+  });
+
+  it('changing status in an expanded row saves it', async () => {
+    await saveApplication(app('Engineer', 'Acme'));
+    render(<TrackerTab />);
+    fireEvent.click(await screen.findByText('Engineer'));
+    expect(screen.getByText('None recorded')).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Screening' } });
+    await waitFor(async () => {
+      const [stored] = await listApplications();
+      expect(stored?.status).toBe('Screening');
+      expect(stored?.history).toHaveLength(2);
+    });
+  });
+
+  it('expanded row links to the posting', async () => {
+    await saveApplications([
+      { ...app('With', 'Acme'), applicationUrl: 'https://acme.example/apply', resume: { resumeId: 'r', name: 'Backend', score: 82 } },
+      app('Without', 'Acme'),
+    ]);
+    render(<TrackerTab />);
+    fireEvent.click(await screen.findByText('With'));
+    const link = screen.getByRole('link', { name: 'Open' });
+    expect(link.getAttribute('href')).toBe('https://acme.example/apply');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(screen.getByText('Backend 82%')).toBeTruthy();
+    fireEvent.click(screen.getByText('Without'));
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('shows 100 then more', async () => {
+    await saveApplications(Array.from({ length: 120 }, (_, i) => app(`Job ${i}`, 'Acme')));
+    render(<TrackerTab />);
+    await screen.findByText('120 jobs');
+    expect(screen.getAllByRole('listitem')).toHaveLength(100);
+    fireEvent.click(screen.getByRole('button', { name: 'Show 20 more' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(120);
+  });
+
+  it('re-reads when another page writes', async () => {
+    render(<TrackerTab />);
+    await screen.findByText('0 jobs');
+    await saveApplication(app('Late arrival', 'Acme'));
+    expect(await screen.findByText('Late arrival')).toBeTruthy();
+  });
+
+  it('re-reads on a message from another channel object', async () => {
+    render(<TrackerTab />);
+    await screen.findByText('0 jobs');
+    const other = new BroadcastChannel('applykit-applications');
+    await saveApplications([app('Other page', 'Acme')]);
+    other.postMessage('changed');
+    expect(await screen.findByText('Other page')).toBeTruthy();
+    other.close();
+  });
+});

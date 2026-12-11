@@ -32,6 +32,12 @@ describe('App', () => {
     vi.restoreAllMocks();
   });
 
+  it('App has four tabs in order', () => {
+    vi.spyOn(messaging, 'send').mockResolvedValue(null);
+    render(<App />);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Apply', 'Tracker', 'Profile', 'Settings']);
+  });
+
   it('panel switches to Apply and opens the requested card', async () => {
     await browser.storage.session.set({ [`report:${TAB_ID}`]: REPORT });
     const sendSpy = vi

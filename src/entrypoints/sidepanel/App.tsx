@@ -4,9 +4,11 @@ import { draftRequestKey } from '@/lib/draftRequest';
 import { ApplyTab } from '@/ui/ApplyTab';
 import { ProfileTab } from '@/ui/ProfileTab';
 import { SettingsTab } from '@/ui/SettingsTab';
+import { TrackerTab } from '@/ui/TrackerTab';
 
 const TABS = [
   { id: 'apply', label: 'Apply', Component: ApplyTab },
+  { id: 'tracker', label: 'Tracker', Component: TrackerTab },
   { id: 'profile', label: 'Profile', Component: ProfileTab },
   { id: 'settings', label: 'Settings', Component: SettingsTab },
 ] as const;

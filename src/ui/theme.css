@@ -328,3 +328,41 @@ textarea:focus-visible,
 .status.check {
   color: var(--warn);
 }
+
+.tracker-list li {
+  display: block;
+  padding: 0;
+}
+
+.tracker-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tracker-detail {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+  font: 400 12px/1.4 var(--sans);
+}
+
+.tracker-detail dt {
+  color: var(--muted);
+}
+
+.tracker-detail dd {
+  margin: 0;
+}
+
+.tracker-filters {
+  flex-wrap: wrap;
+}
