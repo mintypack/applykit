@@ -42,7 +42,7 @@ function labelledByText(el: Element): string {
   return cleanLabel(texts.join(' '));
 }
 
-function labelForText(el: Element): string {
+export function labelForText(el: Element): string {
   if (!el.id) return '';
   const labels = Array.from(treeOf(el).querySelectorAll('label')).filter(
     (label) => label.getAttribute('for') === el.id,

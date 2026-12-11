@@ -1,0 +1,109 @@
+// Swaps captured Workday states into a page, following tests/fixtures/forms/workday-notes.md.
+// Self-contained (no imports, nothing from module scope) so it can be passed to page.addInitScript.
+// Every handler reads the page's current state, so installing it twice on one document changes nothing.
+export function emulateWorkday(doc: Document, captures: Record<string, string>): void {
+  const OPEN_CAPTURES = [
+    'workday-source-open.html',
+    'workday-state-open.html',
+    'workday-degree-open.html',
+    'workday-gender-open.html',
+    'workday-yesno-open.html',
+  ];
+  const ROW_SECTIONS = ['Work-Experience-section', 'Education-section'];
+  const RESULTS_SELECTOR = '[data-automation-id="responsiveMonikerPrompt"]';
+
+  function parse(name: string): Document | null {
+    const html = captures[name];
+    return html === undefined ? null : new DOMParser().parseFromString(html, 'text/html');
+  }
+
+  function fieldKey(el: Element): string | null {
+    return el.closest('[data-automation-id^="formField-"]')?.getAttribute('data-automation-id') ?? null;
+  }
+
+  // The list captured open for each trigger, keyed by the trigger's formField name
+  const openLists = new Map<string, Element>();
+  for (const name of OPEN_CAPTURES) {
+    const capture = parse(name);
+    const trigger = capture?.querySelector('button[aria-haspopup="listbox"][aria-expanded="true"]');
+    const key = trigger ? fieldKey(trigger) : null;
+    const list = trigger ? capture?.getElementById(trigger.getAttribute('aria-controls') ?? '') : null;
+    if (key && list) openLists.set(key, list);
+  }
+
+  const schoolResults = Array.from(parse('workday-school-search.html')?.querySelectorAll(RESULTS_SELECTOR) ?? []).find((prompt) =>
+    prompt.querySelector('[role="option"]'),
+  );
+
+  // The empty row each section shows after its first Add, keyed by the section's heading id
+  const emptyRows = new Map<string, Element>();
+  const rowsCapture = parse('workday-experience-rows.html');
+  for (const section of ROW_SECTIONS) {
+    const row = rowsCapture?.querySelector(`[aria-labelledby="${section}"] [role="group"]`);
+    if (row) emptyRows.set(section, row);
+  }
+
+  function isResults(el: Element): boolean {
+    return el.matches(RESULTS_SELECTOR) && !!el.querySelector('[role="option"]');
+  }
+
+  function closeAll(): void {
+    for (const trigger of Array.from(doc.querySelectorAll('button[aria-haspopup="listbox"][aria-expanded="true"]'))) {
+      doc.getElementById(trigger.getAttribute('aria-controls') ?? '')?.remove();
+      trigger.removeAttribute('aria-expanded');
+      trigger.removeAttribute('aria-controls');
+    }
+    Array.from(doc.querySelectorAll(RESULTS_SELECTOR)).filter(isResults).forEach((results) => results.remove());
+  }
+
+  doc.addEventListener(
+    'click',
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+
+      // "A click on the button opens a ul[role="listbox"] of li[role="option"]." Only triggers with an open capture open.
+      const trigger = target.closest('button[aria-haspopup="listbox"]');
+      if (trigger) {
+        const key = fieldKey(trigger);
+        const list = key ? openLists.get(key) : undefined;
+        if (!list || trigger.getAttribute('aria-expanded') === 'true') return;
+        const shown = doc.importNode(list, true);
+        doc.body.append(shown);
+        trigger.setAttribute('aria-expanded', 'true');
+        trigger.setAttribute('aria-controls', shown.id);
+        return;
+      }
+
+      // "A synthetic .click() on Add added a row." No second row is captured, so a section with a row gets nothing.
+      const add = target.closest('[data-automation-id="add-button"]');
+      const section = add?.closest(ROW_SECTIONS.map((id) => `[aria-labelledby="${id}"]`).join(', '));
+      if (!add || !section || section.querySelector('[role="group"]')) return;
+      const row = emptyRows.get(section.getAttribute('aria-labelledby') ?? '');
+      const holder = Array.from(section.children).find((child) => child.contains(add));
+      if (row && holder) section.insertBefore(doc.importNode(row, true), holder);
+    },
+    true,
+  );
+
+  doc.addEventListener(
+    'keydown',
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !(event instanceof KeyboardEvent)) return;
+
+      // "Escape on the focused button closed the open list." and "Escape closed the result list."
+      if (event.key === 'Escape') {
+        closeAll();
+        return;
+      }
+
+      // "Typing alone shows nothing. Enter in that input runs the search." The captured results show whatever was typed.
+      const inSchool = target instanceof HTMLInputElement && fieldKey(target) === 'formField-school';
+      if (event.key !== 'Enter' || !inSchool || !schoolResults) return;
+      if (Array.from(doc.querySelectorAll(RESULTS_SELECTOR)).some(isResults)) return;
+      doc.body.append(doc.importNode(schoolResults, true));
+    },
+    true,
+  );
+}

@@ -74,7 +74,8 @@ export type FieldKind =
   | 'checkbox'
   | 'checkboxGroup'
   | 'file'
-  | 'combobox';
+  | 'combobox'
+  | 'monthYear';
 export interface ScannedField {
   id: string; // af-<n>, stable for the life of the frame
   label: string; // resolved, whitespace collapsed, required markers removed

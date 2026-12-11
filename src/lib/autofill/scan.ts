@@ -13,6 +13,11 @@ export interface ScanResult {
   elements: Map<string, Element[]>;
 }
 
+// Fields a site module found, and every element it handles itself
+export interface ExtraScan extends ScanResult {
+  owned: Set<Element>;
+}
+
 const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 export const PLACEHOLDER_OPTION = /^(select|choose)( one| an? \w+)?\W*$|^please (select|choose)\b|^--/i;
 const CANDIDATE_SELECTOR = 'input, select, textarea, [role="combobox"], button[aria-haspopup="listbox"]';
@@ -31,7 +36,7 @@ function defaultShadowRootOf(el: Element): ShadowRoot | null {
   return el.shadowRoot;
 }
 
-function idFor(el: Element): string {
+export function idFor(el: Element): string {
   let id = idsByElement.get(el);
   if (!id) {
     id = `af-${nextId++}`;
@@ -265,4 +270,28 @@ export function scanFields(root: Document, opts: ScanOptions = {}): ScanResult {
   }
 
   return { fields, elements };
+}
+
+// Adds a site module's fields to the generic scan. Generic fields on owned elements give way, and the rest are
+// relabelled when relabel gives a label; module fields on elements the generic scan never saw are hidden and left out.
+export function mergeScan(base: ScanResult, extra: ExtraScan, relabel: (el: Element) => string | null): ScanResult {
+  const seen = new Set(Array.from(base.elements.values()).flat());
+  const entries: Array<{ field: ScannedField; els: Element[] }> = [];
+  for (const field of base.fields) {
+    const els = base.elements.get(field.id) ?? [];
+    if (els.some((el) => extra.owned.has(el))) continue;
+    const label = els[0] ? relabel(els[0]) : null;
+    entries.push({ field: label === null || !els[0] ? field : { ...field, label, section: resolveSection(els[0], label) }, els });
+  }
+  for (const field of extra.fields) {
+    const els = extra.elements.get(field.id) ?? [];
+    if (els.some((el) => seen.has(el))) entries.push({ field, els });
+  }
+  entries.sort((a, b) => {
+    if (!a.els[0] || !b.els[0]) return 0;
+    return a.els[0].compareDocumentPosition(b.els[0]) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+  });
+
+  const elements = new Map(entries.map(({ field, els }) => [field.id, els]));
+  return { fields: entries.map(({ field }) => field), elements };
 }

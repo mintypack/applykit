@@ -5,11 +5,11 @@ import { offeredOptions } from './scan';
 
 const OPTION_WAIT_MS = 1500;
 const OPTION_POLL_MS = 25;
-const OPTION_NOT_FOUND: FillOutcome = { ok: false, reason: 'Option not found in list' };
+export const OPTION_NOT_FOUND: FillOutcome = { ok: false, reason: 'Option not found in list' };
 const NO_RESUME: FillOutcome = { ok: false, reason: 'No resume selected' };
-const WRONG_VALUE: FillOutcome = { ok: false, reason: 'Value does not fit this field' };
+export const WRONG_VALUE: FillOutcome = { ok: false, reason: 'Value does not fit this field' };
 
-function normalize(text: string | null): string {
+export function normalize(text: string | null): string {
   return (text ?? '').replace(/\s+/g, ' ').trim();
 }
 
@@ -67,7 +67,7 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function fillTextLike(el: HTMLInputElement | HTMLTextAreaElement, text: string): FillOutcome {
+export function fillTextLike(el: HTMLInputElement | HTMLTextAreaElement, text: string): FillOutcome {
   setNativeValue(el, text);
   fire(el, 'input');
   fire(el, 'change');
@@ -192,6 +192,9 @@ export async function fillElement(els: Element[], kind: FieldKind, value: FillVa
       const wanted = choiceTexts(value);
       return wanted === null ? WRONG_VALUE : fillCombobox(first, wanted);
     }
+    case 'monthYear':
+      // Only the Workday module fills month and year groups
+      return WRONG_VALUE;
     default:
       if (value.kind !== 'text') return WRONG_VALUE;
       return first instanceof HTMLInputElement || first instanceof HTMLTextAreaElement ? fillTextLike(first, value.text) : WRONG_VALUE;

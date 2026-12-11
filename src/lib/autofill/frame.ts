@@ -1,8 +1,11 @@
 import type { FilledField, FillOutcome, FillValue, FrameReport, MappingResult, PrepareResult, Profile, ResumePdfWire, ScannedField } from '../types';
 import { fillElement } from './fill';
+import { labelForText } from './labels';
 import { probeFields } from './probe';
 import { matchRule } from './rules';
-import { scanFields, type ScanOptions, type ScanResult } from './scan';
+import { mergeScan, scanFields, type ScanOptions, type ScanResult } from './scan';
+import { isWorkday } from './workday/detect';
+import { fillWidget, ownerOnlyReason, scanExtra, workdayLabel } from './workday/widgets';
 
 export interface PrepareInput {
   profile: Profile;
@@ -15,8 +18,11 @@ const CAPTCHA_SRC = /recaptcha|hcaptcha|challenges\.cloudflare\.com/;
 const ACCENT = 'oklch(0.76 0.08 185)';
 const HIGHLIGHT_MS = 2000;
 const CHANGED_BY_PROBE = 'Opening this list changed it. Check the value.';
+// A box whose own label agrees to terms or a privacy policy
+const TERMS = /\bI (agree|accept)\b.*\b(terms|privacy policy)\b/i;
 
 let scan: ScanResult | null = null;
+let workday = false;
 
 function emptyReport(): FrameReport {
   return { filled: [], toCheck: [], questions: [] };
@@ -42,7 +48,8 @@ async function fillAndRecord(
   resumeFile?: File,
 ): Promise<boolean> {
   const els = scan?.elements.get(field.id) ?? [];
-  const outcome = await fillElement(els, field.kind, value, resumeFile).catch(
+  const widget = workday ? fillWidget(field, els, value) : null;
+  const outcome = await (widget ?? fillElement(els, field.kind, value, resumeFile)).catch(
     (error: unknown): FillOutcome => ({ ok: false, reason: failureReason(error) }),
   );
   if (!outcome.ok) {
@@ -53,9 +60,25 @@ async function fillAndRecord(
   return true;
 }
 
+// Ticks a single checkbox whose own label[for] agrees to terms; never unticks. False when the field is not such a box.
+async function tickTerms(field: ScannedField, report: FrameReport): Promise<boolean> {
+  const els = scan?.elements.get(field.id) ?? [];
+  const box = els[0];
+  if (field.kind !== 'checkbox' || els.length !== 1 || !box) return false;
+  const ownLabel = labelForText(box);
+  if (!TERMS.test(ownLabel)) return false;
+  const outcome = await fillElement(els, 'checkbox', { kind: 'check', checked: true });
+  if (outcome.ok) report.filled.push({ id: field.id, label: `Ticked: ${ownLabel}`, source: 'rule' });
+  else report.toCheck.push({ id: field.id, label: field.label, reason: outcome.reason });
+  return true;
+}
+
 export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> {
-  const scanned = scanFields(document, input.scanOptions);
-  const probed = await probeFields(scanned.fields, scanned.elements, new Set());
+  workday = isWorkday(document);
+  const generic = scanFields(document, input.scanOptions);
+  const extra = workday ? scanExtra(document) : null;
+  const scanned = extra ? mergeScan(generic, extra, workdayLabel) : generic;
+  const probed = await probeFields(scanned.fields, scanned.elements, extra?.owned ?? new Set());
   scan = { fields: probed.fields, elements: scanned.elements };
   const report = emptyReport();
   const pending: ScannedField[] = [];
@@ -67,9 +90,14 @@ export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> 
       report.toCheck.push({ id: field.id, label: field.label, reason: CHANGED_BY_PROBE });
       continue;
     }
+    const ownerOnly = workday ? ownerOnlyReason(field, scan.elements.get(field.id) ?? []) : null;
+    if (ownerOnly) {
+      report.toCheck.push({ id: field.id, label: field.label, reason: ownerOnly });
+      continue;
+    }
     const match = matchRule(field, input.profile);
     if (!match) {
-      pending.push(field);
+      if (!(await tickTerms(field, report))) pending.push(field);
       continue;
     }
     if (match.value.kind === 'resume') {
