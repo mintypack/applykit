@@ -48,6 +48,18 @@ describe('resolveLabel', () => {
     expect(resolveLabel(pick('textarea'))).toBe('Describe a project you are proud of');
   });
 
+  it('skips generic placeholders so the preceding question text wins', () => {
+    const textarea = pick('textarea');
+    textarea.setAttribute('placeholder', 'Type your response');
+    expect(resolveLabel(textarea)).toBe('Describe a project you are proud of');
+  });
+
+  it('ignores button text inside a wrapping label', () => {
+    document.body.innerHTML =
+      '<label>Resume/CV <a href="#"><span>ATTACH RESUME/CV</span><input type="file" name="resume" /></a></label>';
+    expect(resolveLabel(pick('input'))).toBe('Resume/CV');
+  });
+
   it('strips (required), trailing colons and extra whitespace', () => {
     const input = pick('#first');
     input.removeAttribute('id');

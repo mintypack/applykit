@@ -148,21 +148,74 @@ describe('scanFields on custom.html', () => {
 });
 
 describe('scanFields on job board fixtures', () => {
-  it('finds the greenhouse basics and a resume file field', () => {
-    loadFixture('greenhouse');
-    const { fields } = scanFields(document, { checkGeometry: false });
-    const labels = fields.map((field) => field.label);
-    for (const label of ['First Name', 'Last Name', 'Email', 'Phone']) expect(labels).toContain(label);
-    const file = fields.find((field) => field.kind === 'file');
-    expect(file?.label).toMatch(/resume|cv/i);
+  function labelsAndKinds(name: string): Array<[string, string]> {
+    loadFixture(name);
+    return scanFields(document, { checkGeometry: false }).fields.map((field) => [field.label, field.kind]);
+  }
+
+  it('reads every greenhouse field, without the country picker search box', () => {
+    expect(labelsAndKinds('greenhouse')).toEqual([
+      ['First Name', 'text'],
+      ['Last Name', 'text'],
+      ['Email', 'text'],
+      ['Country', 'combobox'],
+      ['Phone', 'tel'],
+      ['Resume/CV', 'file'],
+      ['(Optional) Personal Preferences', 'text'],
+      ['Website', 'text'],
+      ['Are you open to working in-person in one of our offices 25% of the time?', 'combobox'],
+      ['When is the earliest you would want to start working with us?', 'text'],
+      ['Do you have any deadlines or timeline considerations we should be aware of?', 'text'],
+      ['AI Policy for Application', 'combobox'],
+      ['Why Anthropic?', 'textarea'],
+      ['Do you require visa sponsorship?', 'combobox'],
+      [
+        "Will you now or will you in the future require employment visa sponsorship to work in the country in which the job you're applying for is located?",
+        'combobox',
+      ],
+      ['Additional Information', 'textarea'],
+      ['LinkedIn Profile', 'text'],
+      ['Are you open to relocation for this role?', 'combobox'],
+      ['What is the address from which you plan on working? If you would need to relocate, please type "relocating".', 'text'],
+      ['Have you ever interviewed at Anthropic before?', 'combobox'],
+      ['Please read the arbitration agreement below', 'combobox'],
+      ['Agreement to Arbitrate', 'combobox'],
+      ['Gender', 'combobox'],
+      ['Are you Hispanic/Latino?', 'combobox'],
+      ['Veteran Status', 'combobox'],
+    ]);
   });
 
-  it('finds the lever basics and a resume file field', () => {
-    loadFixture('lever');
-    const { fields } = scanFields(document, { checkGeometry: false });
-    const labels = fields.map((field) => field.label);
-    for (const label of ['Full name', 'Email', 'Phone']) expect(labels).toContain(label);
-    const file = fields.find((field) => field.kind === 'file');
-    expect(file?.label).toMatch(/resume|cv/i);
+  it('reads every lever field', () => {
+    expect(labelsAndKinds('lever')).toEqual([
+      ['Resume/CV', 'file'],
+      ['Full name', 'text'],
+      ['Email', 'email'],
+      ['Phone', 'text'],
+      ['Current location', 'text'],
+      ['Current company', 'text'],
+      ['LinkedIn URL', 'text'],
+      ['GitHub URL', 'text'],
+      ['Portfolio URL', 'text'],
+      ['Language Skill(s) (Check all that apply)', 'checkboxGroup'],
+      ['Preferred Name | What would you like us to call you?', 'text'],
+      ['Name Pronunciation | How do you pronounce your name?', 'text'],
+      ['Are you legally authorized to work in the country for which you are applying?', 'radio'],
+      ['Will you now or in the future require sponsorship for employment visa status (e.g., H-1B, etc.)?', 'radio'],
+      [
+        'Which university are you currently attending or did you last attend? Please select "Other (School Not Listed)" if your school is not listed.',
+        'select',
+      ],
+      ['Please tell us how you heard about this opportunity.', 'select'],
+      ['What has been your favorite project or proudest accomplishment? Why?', 'textarea'],
+      ['Why do you want to work at Palantir?', 'textarea'],
+      [
+        'As part of our interview process, we may use AI notetakers to transcribe conversations for accuracy and efficiency. Please see our candidate privacy policy for more information on how we process your data. Your decision to opt in or out of this tooling will not impact your candidacy.',
+        'radio',
+      ],
+      ['Are you a Singapore citizen?', 'radio'],
+      ['Are you a Singapore permanent resident?', 'radio'],
+      ['Additional information', 'textarea'],
+    ]);
   });
 });

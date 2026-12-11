@@ -1,6 +1,10 @@
 const CONTROL_SELECTOR = 'input, select, textarea, button';
+const BUTTON_LIKE_SELECTOR = 'a, [role="button"]';
 const MAX_ANCESTOR_STEPS = 3;
 const MAX_GROUP_ANCESTOR_STEPS = 5;
+
+// Placeholders that describe the input action instead of naming the field
+export const GENERIC_PLACEHOLDER = /^(type|enter|write)( your)? (response|answer|here|text)|^your answer$|^select\b|^choose\b|^\.\.\.$/i;
 
 function cleanLabel(text: string): string {
   return text
@@ -54,7 +58,9 @@ function wrappingLabelText(el: Element): string {
   const before: string[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const precedes = el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING;
-    if (precedes && !node.parentElement?.closest(CONTROL_SELECTOR)) before.push(node.textContent ?? '');
+    if (precedes && !node.parentElement?.closest(`${CONTROL_SELECTOR}, ${BUTTON_LIKE_SELECTOR}`)) {
+      before.push(node.textContent ?? '');
+    }
   }
   return cleanLabel(before.join(' ')) || cleanLabel(textWithoutControls(label));
 }
@@ -76,7 +82,8 @@ function groupRoleText(el: Element): string {
 }
 
 function placeholderText(el: Element): string {
-  return cleanLabel(el.getAttribute('placeholder') ?? '');
+  const text = cleanLabel(el.getAttribute('placeholder') ?? '');
+  return GENERIC_PLACEHOLDER.test(text) ? '' : text;
 }
 
 // Text of the nearest preceding sibling with text, checking the element and up to 3 ancestors

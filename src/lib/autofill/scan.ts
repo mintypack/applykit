@@ -67,6 +67,15 @@ function hiddenByGeometry(el: Element): boolean {
   return rect.right + window.scrollX <= 0 || rect.bottom + window.scrollY <= 0 || left >= doc.scrollWidth || top >= doc.scrollHeight;
 }
 
+// Search box of a popup widget (for example a country picker) that is opened by another control
+function isPopupFilterInput(el: Element): boolean {
+  if (!(el instanceof HTMLInputElement) || (el.type !== 'search' && el.getAttribute('role') !== 'combobox')) return false;
+  const popup = el.closest('[role="dialog"]');
+  if (!popup?.id) return false;
+  const tree = el.getRootNode() as Document | ShadowRoot;
+  return tree.querySelector(`[aria-controls="${popup.id.replace(/["\\]/g, '\\$&')}"]`) !== null;
+}
+
 function isHidden(el: Element, checkGeometry: boolean): boolean {
   if (el instanceof HTMLInputElement && el.type === 'file') return false;
   if (hiddenByStyle(el)) return true;
@@ -193,7 +202,7 @@ export function scanFields(root: Document, opts: ScanOptions = {}): ScanResult {
 
   for (const el of collectCandidates(root, shadowRootOf)) {
     const kind = kindOf(el);
-    if (!kind || isHidden(el, checkGeometry)) continue;
+    if (!kind || isPopupFilterInput(el) || isHidden(el, checkGeometry)) continue;
     const input = kind === 'radio' || kind === 'checkbox' ? (el as HTMLInputElement) : null;
     const groups = input?.name ? getOrCreate(grouped, input.form ?? input.getRootNode()) : null;
     const key = input ? `${kind}:${input.name}` : '';
