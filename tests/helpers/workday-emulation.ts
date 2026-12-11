@@ -108,3 +108,9 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
     true,
   );
 }
+
+// Script text for page.addInitScript that installs the emulation in every new document of a page.
+// The function travels as source text, so it must not use anything from module scope.
+export function emulationScript(captures: Record<string, string>): string {
+  return `(${emulateWorkday.toString()})(document, ${JSON.stringify(captures)});`;
+}

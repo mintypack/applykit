@@ -22,17 +22,19 @@ import {
   learnNote,
   MEMORY_FULL,
   MAX_NOTES,
+  setMemory,
   undoRemembered,
   updateAnswer,
   updateNote,
 } from '@/lib/storage/memory';
+import { saveMaster } from '@/lib/storage/master';
 import { getProfile } from '@/lib/storage/profile';
 import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/resumes';
 import { getSettings } from '@/lib/storage/settings';
 import { keepAlive } from '@/lib/keepAlive';
 import { draftRequestKey, type DraftRequest } from '@/lib/draftRequest';
 import type { Browser } from 'wxt/browser';
-import type { AutofillReport, CheckItem, FilledField, Framed, MemoryNote, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
+import type { AutofillReport, CheckItem, FilledField, Framed, Memory, MemoryNote, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
 
 declare global {
   // Set only in e2e builds
@@ -40,6 +42,9 @@ declare global {
     | {
         runAutofill: (tabId: number, resumeId: string | null) => Promise<AutofillReport>;
         addResume: typeof addResume;
+        setMemory: (memory: Memory) => Promise<void>;
+        setMaster: typeof saveMaster;
+        insert: (tabId: number, frameId: number, id: string, text: string) => Promise<Reply<'draft:insert'>>;
       }
     | undefined;
 }
@@ -202,6 +207,15 @@ async function insertDraft(payload: MessageMap['draft:insert'][0]): Promise<Repl
     learnStyle(payload.draft, text).catch((error: unknown) => logFailure('could not learn a style note', error));
   }
   return { ok: true };
+}
+
+// Inserts text into a question from the tab's last run as the panel's Insert does, against the draft the panel stored for it
+async function insertQuestion(tabId: number, frameId: number, id: string, text: string): Promise<Reply<'draft:insert'>> {
+  const question = (await getStoredReport(tabId))?.questions.find((q) => q.frameId === frameId && q.id === id);
+  if (!question) throw new Error('The last run has no such question');
+  const drafts = (await browser.storage.session.get(draftsKey(tabId)))[draftsKey(tabId)] as Record<string, { draft: string }> | undefined;
+  const draft = drafts?.[`${frameId}:${id}`]?.draft ?? text;
+  return insertDraft({ tabId, frameId, id, question: question.label, text, draft });
 }
 
 async function injectContentScript(tabId: number, frameId: number): Promise<void> {
@@ -400,6 +414,6 @@ export default defineBackground(() => {
   });
 
   if (import.meta.env.MODE === 'e2e') {
-    globalThis.applykitTest = { runAutofill, addResume };
+    globalThis.applykitTest = { runAutofill, addResume, setMemory, setMaster: saveMaster, insert: insertQuestion };
   }
 });

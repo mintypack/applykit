@@ -7,32 +7,76 @@ interface PromptField {
   kind: string;
 }
 
+interface ChatPayload {
+  messages: { role: string; content: string }[];
+}
+
+// Opening words of the system messages in src/lib/autofill/mapping.ts, src/lib/answers/draft.ts and src/lib/answers/styleNote.ts
+const MAPPING_SYSTEM = 'You map job application form fields';
+const DRAFT_SYSTEM = 'Only use facts from the profile, the master, and memory.';
+const STYLE_SYSTEM = 'You compare an answer drafted for a job application';
+
+// Three sentences, longer than 200 characters, so a 200 character limit has to cut it
+export const DRAFT_ANSWER =
+  'I enjoy building tools that save people time, and this role puts that work at the centre of the team. ' +
+  'My recent projects shipped browser extensions and small services used every day by real users. ' +
+  'I would bring the same care for detail and steady delivery to this position.';
+
 export interface FakeLlm {
   baseUrl: string;
   requests: { fieldIds: string[]; labels: string[] }[];
+  // The user message of every drafting request
+  drafts: string[];
+  // The user message of every style-note request
+  styleNotes: string[];
   stop(): Promise<void>;
 }
 
 function action(field: PromptField): Record<string, string> {
   const label = field.label.toLowerCase();
-  if (label.includes('city')) return { id: field.id, action: 'fill', path: 'address.city' };
+  // A whole word, so "ethnicity" is not taken for a city
+  if (/\bcity\b/.test(label)) return { id: field.id, action: 'fill', path: 'address.city' };
   if (label.includes('referral')) return { id: field.id, action: 'fill', path: 'links.portfolio' };
   // Fields the scanner must skip as hidden; filling them here makes a scanner regression visible
   if (label.includes('fax') || label.includes('middle')) return { id: field.id, action: 'fill', path: 'preferredName' };
   if (label.includes('sponsorship')) return { id: field.id, action: 'fill', path: 'workAuth.needsSponsorshipNow' };
+  // A Workday Yes/No dropdown the model answers; its list is captured open, so the pick shows as an option click
+  if (label.includes('overtime')) return { id: field.id, action: 'fill', path: 'workAuth.authorizedUS' };
+  if (label.includes('gender')) return { id: field.id, action: 'fill', path: 'eeo.gender' };
   if (field.kind === 'textarea') return { id: field.id, action: 'question' };
   return { id: field.id, action: 'skip', reason: 'No profile data' };
 }
 
-function fieldsFromPrompt(body: string): PromptField[] {
-  const payload = JSON.parse(body) as { messages: { role: string; content: string }[] };
-  const user = payload.messages.find((m) => m.role === 'user')?.content ?? '';
+function fieldsFromPrompt(user: string): PromptField[] {
   const marker = 'Fields:\n';
   return JSON.parse(user.slice(user.lastIndexOf(marker) + marker.length)) as PromptField[];
 }
 
 export async function startFakeLlm(): Promise<FakeLlm> {
   const requests: FakeLlm['requests'] = [];
+  const drafts: string[] = [];
+  const styleNotes: string[] = [];
+
+  // The model's reply to a prompt, or null for a prompt this fake does not know
+  function reply(payload: ChatPayload): string | null {
+    const system = payload.messages.find((m) => m.role === 'system')?.content ?? '';
+    const user = payload.messages.find((m) => m.role === 'user')?.content ?? '';
+    if (system.startsWith(MAPPING_SYSTEM)) {
+      const fields = fieldsFromPrompt(user);
+      requests.push({ fieldIds: fields.map((f) => f.id), labels: fields.map((f) => f.label) });
+      return JSON.stringify({ fields: fields.map(action) });
+    }
+    if (system.includes(DRAFT_SYSTEM)) {
+      drafts.push(user);
+      return DRAFT_ANSWER;
+    }
+    if (system.startsWith(STYLE_SYSTEM)) {
+      styleNotes.push(user);
+      return 'NONE';
+    }
+    return null;
+  }
+
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -47,9 +91,11 @@ export async function startFakeLlm(): Promise<FakeLlm> {
         res.writeHead(404).end();
         return;
       }
-      const fields = fieldsFromPrompt(Buffer.concat(chunks).toString('utf8'));
-      requests.push({ fieldIds: fields.map((f) => f.id), labels: fields.map((f) => f.label) });
-      const content = JSON.stringify({ fields: fields.map(action) });
+      const content = reply(JSON.parse(Buffer.concat(chunks).toString('utf8')) as ChatPayload);
+      if (content === null) {
+        res.writeHead(500).end('Unexpected prompt');
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] }));
     });
@@ -59,6 +105,8 @@ export async function startFakeLlm(): Promise<FakeLlm> {
   return {
     baseUrl: `http://127.0.0.1:${port}/v1`,
     requests,
+    drafts,
+    styleNotes,
     stop: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());

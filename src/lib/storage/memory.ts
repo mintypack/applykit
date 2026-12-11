@@ -150,6 +150,11 @@ export function deleteAnswer(id: string): Promise<void> {
   });
 }
 
+// Replaces all notes and answers
+export function setMemory(memory: Memory): Promise<void> {
+  return serialised(() => saveMemory(memory));
+}
+
 // Records a note or merge change; a saved answer gets its entry from learnAnswer, in the same write
 export function pushRemembered(entry: {
   text: string;
