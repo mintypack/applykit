@@ -1,8 +1,8 @@
 import { isYearMonth } from '../../profile/dates';
 import type { EducationEntry, FieldKind, FillOutcome, FillValue, FrameReport, Profile, ScannedField, WorkEntry } from '../../types';
-import { fillElement, normalize } from '../fill';
+import { fillElement } from '../fill';
 import { idFor, optionText, PLACEHOLDER_OPTION } from '../scan';
-import { fillWidget, PILL, waitFor, workdayLabel } from './widgets';
+import { fillWidget, PILL, sameText, waitFor, workdayLabel } from './widgets';
 
 // The Work Experience, Education and Websites sections, the only ones whose rows are filled
 export const ROW_SECTIONS = [
@@ -71,7 +71,7 @@ const WORK: Section<WorkEntry> = {
     { name: 'endDate', kind: 'date', want: (e) => (e.end === null ? null : date(e.end)) },
     { name: 'roleDescription', kind: 'textarea', want: (e) => text(e.description) },
   ],
-  belongs: (row, e) => same(rowValue(row, 'companyName'), e.company) && same(rowValue(row, 'jobTitle'), e.title),
+  belongs: (row, e) => sameText(rowValue(row, 'companyName'), e.company) && sameText(rowValue(row, 'jobTitle'), e.title),
 };
 
 const EDUCATION: Section<EducationEntry> = {
@@ -88,9 +88,9 @@ const EDUCATION: Section<EducationEntry> = {
   // By the school pill; with no pill (a missed pick) by Degree, plus the From year when the row has one
   belongs: (row, e) => {
     const school = rowValue(row, 'school');
-    if (school !== '') return same(school, e.school);
+    if (school !== '') return sameText(school, e.school);
     const from = rowValue(row, 'firstYearAttended');
-    return rowValue(row, 'degree') !== '' && same(rowValue(row, 'degree'), e.degree) && (from === '' || same(from, e.start.slice(0, 4)));
+    return rowValue(row, 'degree') !== '' && sameText(rowValue(row, 'degree'), e.degree) && (from === '' || sameText(from, e.start.slice(0, 4)));
   },
   blocksAdd: (row) => rowValue(row, 'school') === '',
 };
@@ -162,10 +162,6 @@ function shown(field: Row['fields'][number]): string {
 
 function isEmpty(row: Row): boolean {
   return row.fields.every((field) => shown(field) === '');
-}
-
-function same(a: string, b: string): boolean {
-  return normalize(a).toLowerCase() === normalize(b).toLowerCase();
 }
 
 // Trimmed text, read as https:// when it names no scheme

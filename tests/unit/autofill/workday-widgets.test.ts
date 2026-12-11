@@ -346,6 +346,7 @@ describe('emulateWorkday', () => {
   it('a pick commits only from a click inside the leaf node', () => {
     load('workday-experience-rows.html');
     const search = el<HTMLInputElement>('[data-automation-id="formField-school"] input');
+    search.value = 'Sanford';
     search.focus();
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
     const row = Array.from(document.querySelectorAll('[role="option"][data-automation-id="menuItem"]')).find(
@@ -359,6 +360,7 @@ describe('emulateWorkday', () => {
       'Sanford Medical Center, press delete to clear value.',
     );
     expect(document.querySelector('[data-automation-id="promptLeafNode"]')).toBeNull();
+    expect(search.value).toBe('');
   });
 
   it('a Field of Study search commits its one result with no list', () => {

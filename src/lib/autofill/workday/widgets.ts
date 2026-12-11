@@ -134,7 +134,7 @@ function uniqueRow(rows: Element[], wanted: string): Element | null {
 }
 
 // True when text equals the wanted text, exactly or ignoring case, as uniqueRow compares rows
-function sameText(text: string, wanted: string): boolean {
+export function sameText(text: string, wanted: string): boolean {
   return normalize(text).toLowerCase() === normalize(wanted).toLowerCase();
 }
 

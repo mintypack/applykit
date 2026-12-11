@@ -78,7 +78,7 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
     return el.matches(RESULTS_SELECTOR) && !!el.querySelector('[role="option"]');
   }
 
-  // "A chosen value shows as a pill" beside the search input of its picker
+  // "A chosen value shows as a pill" beside the search input of its picker, and the search input is cleared
   function commitPill(input: Element, value: string): void {
     if (!pillHolder) return;
     const holder = doc.importNode(pillHolder, true);
@@ -89,6 +89,7 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
     const text = holder.querySelector('[data-automation-id="promptOption"]');
     if (text) text.textContent = value;
     input.parentElement?.after(holder);
+    if (input instanceof HTMLInputElement) input.value = '';
   }
 
   function closeAll(): void {
@@ -119,8 +120,8 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
         return;
       }
 
-      // Task 12b live check: a click inside a result's promptLeafNode commits the pick to the focused search input's picker and closes the list.
-      // A click on the row alone commits nothing.
+      // "A pointerdown, mousedown, mouseup, click sequence on the row committed nothing and left the list open. The same sequence on the
+      // row's promptLeafNode committed it: the pill appeared and the list closed." The pill goes to the focused search input's picker.
       const leaf = target.closest('[data-automation-id="promptLeafNode"]');
       const searching = doc.activeElement instanceof HTMLInputElement && doc.activeElement.closest(PICKER_SELECTOR) ? doc.activeElement : null;
       if (leaf && leaf.closest(RESULTS_SELECTOR) && searching) {
@@ -162,8 +163,8 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
       // "A synthetic keydown with only key 'Enter' did not run the search": only keyCode 13 on the focused input does.
       const search = target instanceof HTMLInputElement && doc.activeElement === target ? fieldKey(target) : null;
       if (event.keyCode !== 13 || !search) return;
-      // Task 12b live check: the Field of Study search "Computer Science" had one result, which Enter committed as a pill with no list shown.
-      // Here every Field of Study search does that.
+      // "The search "Computer Science" with the same synthetic Enter showed no result list. Workday committed the pill
+      // "Computer and Information Science" straight away." Here every Field of Study search does that.
       if (search === 'formField-fieldOfStudy') {
         commitPill(target, FIELD_OF_STUDY_PICK);
         return;
