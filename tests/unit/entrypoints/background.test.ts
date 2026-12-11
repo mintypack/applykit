@@ -1,0 +1,126 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { browser, type Browser } from 'wxt/browser';
+import background from '../../../src/entrypoints/background';
+import type { AutofillReport, PrepareResult } from '../../../src/lib/types';
+
+type Listener = (message: unknown, sender: unknown, sendResponse: (r: unknown) => void) => boolean | undefined;
+type SendToTab = (tabId: number, message: { type: string }, options: { frameId: number }) => Promise<unknown>;
+
+const NO_RECEIVER = 'Could not establish connection. Receiving end does not exist.';
+
+function emptyPrepare(): PrepareResult {
+  return { report: { filled: [], toCheck: [], questions: [] }, pending: [] };
+}
+
+// Starts the background with the browser APIs the fake does not implement stubbed out
+function startBackground(sendToTab: SendToTab): Listener {
+  Object.assign(browser.storage.local, { setAccessLevel: vi.fn(async () => undefined) });
+  Object.assign(browser.sidePanel, { setPanelBehavior: vi.fn(async () => undefined) });
+  Object.assign(browser.commands, { onCommand: { addListener: vi.fn() } });
+  Object.assign(browser.tabs, { sendMessage: vi.fn(sendToTab) });
+  const spy = vi.spyOn(browser.runtime.onMessage, 'addListener');
+  background.main();
+  return spy.mock.calls[0]?.[0] as unknown as Listener;
+}
+
+function setFrames(frames: { frameId: number; url: string }[]): void {
+  Object.assign(browser.webNavigation, { getAllFrames: vi.fn(async () => frames) });
+}
+
+function panelSender() {
+  return { id: browser.runtime.id, url: browser.runtime.getURL('/sidepanel.html') };
+}
+
+async function call(listener: Listener, message: object, sender: object = panelSender()): Promise<unknown> {
+  const sendResponse = vi.fn();
+  listener(message, sender, sendResponse);
+  await vi.waitFor(() => expect(sendResponse).toHaveBeenCalled());
+  return sendResponse.mock.calls[0]?.[0];
+}
+
+async function storedReport(tabId: number): Promise<unknown> {
+  return (await browser.storage.session.get(`report:${tabId}`))[`report:${tabId}`];
+}
+
+describe('background', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+  });
+
+  it('rejects a content script sender for panel-only messages', async () => {
+    const listener = startBackground(async () => emptyPrepare());
+    const pageSender = { id: browser.runtime.id, url: 'https://jobs.example.com/apply', tab: { id: 3 } };
+    const reply = await call(listener, { type: 'autofill:run', tabId: 3, resumeId: null }, pageSender);
+    expect(reply).toEqual({ __error: 'Not allowed from a page' });
+  });
+
+  it("unreachable top frame reports Applykit can't run on this page", async () => {
+    const tab = await browser.tabs.create({ url: 'chrome://extensions/' });
+    setFrames([{ frameId: 0, url: 'chrome://extensions/' }]);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const listener = startBackground(async () => {
+      throw new Error(NO_RECEIVER);
+    });
+    const report = (await call(listener, { type: 'autofill:run', tabId: tab.id, resumeId: null })) as AutofillReport;
+    expect(report.toCheck).toEqual([{ frameId: 0, id: '', label: 'This page', reason: "Applykit can't run on this page" }]);
+    expect(consoleError).toHaveBeenCalledWith('Applykit: frame 0: prepare failed', expect.any(Error));
+  });
+
+  it('a run that finishes after navigation writes no report', async () => {
+    const tab = await browser.tabs.create({ url: 'https://jobs.example.com/apply/step-1' });
+    setFrames([{ frameId: 0, url: 'https://jobs.example.com/apply/step-1' }]);
+    let answerPrepare: (result: PrepareResult) => void = () => undefined;
+    const listener = startBackground(async (_tabId, message) => {
+      if (message.type === 'frame:prepare') return new Promise<PrepareResult>((resolve) => (answerPrepare = resolve));
+      return { filled: [], toCheck: [], questions: [] };
+    });
+    const sendResponse = vi.fn();
+    listener({ type: 'autofill:run', tabId: tab.id, resumeId: null }, panelSender(), sendResponse);
+    await vi.waitFor(() => expect(browser.tabs.sendMessage).toHaveBeenCalled());
+
+    await browser.tabs.update(tab.id!, { url: 'https://jobs.example.com/apply/step-2' });
+    answerPrepare(emptyPrepare());
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalled());
+    expect(await storedReport(tab.id!)).toBeUndefined();
+  });
+
+  it('a run on an unchanged page writes its report', async () => {
+    const tab = await browser.tabs.create({ url: 'https://jobs.example.com/apply' });
+    setFrames([{ frameId: 0, url: 'https://jobs.example.com/apply' }]);
+    const listener = startBackground(async (_tabId, message) =>
+      message.type === 'frame:prepare' ? emptyPrepare() : { filled: [], toCheck: [], questions: [] },
+    );
+    await call(listener, { type: 'autofill:run', tabId: tab.id, resumeId: null });
+    expect(await storedReport(tab.id!)).toMatchObject({ filled: [], url: 'https://jobs.example.com/apply' });
+  });
+
+  it('history state update with a new path clears the report', async () => {
+    startBackground(async () => null);
+    await browser.storage.session.set({ 'report:5': { filled: [], url: 'https://wd5.example.com/apply/step-1?x=1' } });
+    await fakeBrowser.webNavigation.onHistoryStateUpdated.trigger({
+      tabId: 5,
+      frameId: 0,
+      url: 'https://wd5.example.com/apply/step-2?x=1',
+    } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    await vi.waitFor(async () => expect(await storedReport(5)).toBeUndefined());
+  });
+
+  it('history state update with the same path keeps it', async () => {
+    startBackground(async () => null);
+    await browser.storage.session.set({ 'report:5': { filled: [], url: 'https://wd5.example.com/apply/step-1?x=1' } });
+    await fakeBrowser.webNavigation.onHistoryStateUpdated.trigger({
+      tabId: 5,
+      frameId: 0,
+      url: 'https://wd5.example.com/apply/step-1?x=2#review',
+    } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    await fakeBrowser.webNavigation.onHistoryStateUpdated.trigger({
+      tabId: 5,
+      frameId: 3,
+      url: 'https://wd5.example.com/other',
+    } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    expect(await storedReport(5)).toMatchObject({ url: 'https://wd5.example.com/apply/step-1?x=1' });
+  });
+});

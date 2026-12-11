@@ -1,5 +1,5 @@
-import type { FilledField, FillValue, FrameReport, MappingResult, PrepareResult, Profile, ResumePdfWire, ScannedField } from '../types';
-import { fillElement, type FillOutcome } from './fill';
+import type { FilledField, FillOutcome, FillValue, FrameReport, MappingResult, PrepareResult, Profile, ResumePdfWire, ScannedField } from '../types';
+import { fillElement } from './fill';
 import { matchRule } from './rules';
 import { scanFields, type ScanOptions, type ScanResult } from './scan';
 

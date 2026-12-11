@@ -25,10 +25,14 @@ interface PreparedFrame {
   frameId: number;
   report: FrameReport;
   pending: ScannedField[];
+  // false when the frame never answered and its report only lists it as unreachable
+  reached: boolean;
 }
 
 const MODEL_UNAVAILABLE = 'Model not available';
 const UNREACHABLE_REASON = 'Applykit could not reach this part of the page';
+const TOP_FRAME = 0;
+const NO_RECEIVER = 'Receiving end does not exist';
 
 function parseUrl(url: string): URL | null {
   try {
@@ -39,27 +43,39 @@ function parseUrl(url: string): URL | null {
   }
 }
 
-// Prepares one frame, re-injecting the content script and retrying once when it does not answer
-async function prepareFrame(deps: DispatchDeps, frameId: number, url: string): Promise<PrepareResult | null> {
+// True when no content script listens in the frame, as opposed to a listener that failed
+function isMissingReceiver(error: unknown): boolean {
+  return error instanceof Error && error.message.includes(NO_RECEIVER);
+}
+
+const CANT_RUN: CheckItem = { id: '', label: 'This page', reason: "Applykit can't run on this page" };
+
+function unreachable(item: CheckItem): Omit<PreparedFrame, 'frameId'> {
+  return { report: { filled: [], toCheck: [item], questions: [] }, pending: [], reached: false };
+}
+
+function unreachableItem(frameId: number, host: string): CheckItem {
+  return frameId === TOP_FRAME ? CANT_RUN : { id: '', label: `Embedded frame on ${host}`, reason: UNREACHABLE_REASON };
+}
+
+// Prepares one frame, re-injecting the content script and retrying once when none answers
+async function prepareFrame(deps: DispatchDeps, frameId: number, url: string): Promise<Omit<PreparedFrame, 'frameId'> | null> {
   try {
-    return await deps.prepare(frameId);
+    const result = await deps.prepare(frameId);
+    return result && { ...result, reached: true };
   } catch (error) {
     deps.log?.(`frame ${frameId}: prepare failed`, error);
     const parsed = parseUrl(url);
-    if (!parsed) return null;
+    // about:blank and srcdoc child frames stay silent; a top frame Applykit cannot enter is reported
+    if (!parsed) return frameId === TOP_FRAME ? unreachable(CANT_RUN) : null;
+    if (!isMissingReceiver(error)) return unreachable(unreachableItem(frameId, parsed.host));
     try {
       await deps.inject(frameId);
-      return await deps.prepare(frameId);
+      const result = await deps.prepare(frameId);
+      return result && { ...result, reached: true };
     } catch (retryError) {
       deps.log?.(`frame ${frameId}: inject or retry failed`, retryError);
-      return {
-        report: {
-          filled: [],
-          toCheck: [{ id: '', label: `Embedded frame on ${parsed.host}`, reason: UNREACHABLE_REASON }],
-          questions: [],
-        },
-        pending: [],
-      };
+      return unreachable(unreachableItem(frameId, parsed.host));
     }
   }
 }
@@ -80,7 +96,7 @@ function withFrame<T extends object>(frameId: number, items: T[]): Framed<T>[] {
   return items.map((item) => ({ ...item, frameId }));
 }
 
-export async function runInTab(tabId: number, resumeId: string | null, deps: DispatchDeps): Promise<AutofillReport> {
+export async function runInTab(deps: DispatchDeps): Promise<AutofillReport> {
   const frames = await deps.frames();
   const prepared: PreparedFrame[] = [];
   for (const { frameId, url } of frames) {
@@ -115,9 +131,9 @@ export async function runInTab(tabId: number, resumeId: string | null, deps: Dis
   const filled: Framed<FilledField>[] = [];
   const toCheck: Framed<CheckItem>[] = [];
   const questions: Framed<QuestionItem>[] = [];
-  for (const { frameId, report, pending } of prepared) {
+  for (const { frameId, report, reached } of prepared) {
     const reports = [report];
-    if (pending.length > 0) {
+    if (reached) {
       try {
         reports.push(await deps.apply(frameId, resultsByFrame.get(frameId) ?? []));
       } catch (error) {
@@ -136,13 +152,5 @@ export async function runInTab(tabId: number, resumeId: string | null, deps: Dis
     }
   }
 
-  const seen = new Set<string>();
-  const uniqueErrors = errors.filter((e) => {
-    const key = `${e.message}\n${e.hint ?? ''}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-
-  return { filled, toCheck, questions, errors: uniqueErrors, at: Date.now() };
+  return { filled, toCheck, questions, errors, at: Date.now() };
 }

@@ -6,7 +6,8 @@ import { runInTab } from '@/lib/autofill/dispatch';
 import { getProfile } from '@/lib/storage/profile';
 import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/resumes';
 import { getSettings } from '@/lib/storage/settings';
-import type { AutofillReport } from '@/lib/types';
+import { keepAlive } from '@/lib/keepAlive';
+import type { AutofillReport, MsgType } from '@/lib/types';
 
 declare global {
   // Set only in e2e builds
@@ -18,8 +19,30 @@ declare global {
     | undefined;
 }
 
+// Message types a content script may send; every other type is for extension pages only
+const FROM_CONTENT: MsgType[] = ['resume:pdf', 'memory:learnAnswer', 'draft:open'];
+
+// The stored report keeps the URL it was made on, so a later step change can tell it apart
+type StoredReport = AutofillReport & { url: string };
+
 function reportKey(tabId: number): string {
   return `report:${tabId}`;
+}
+
+async function tabUrl(tabId: number): Promise<string | undefined> {
+  try {
+    return (await browser.tabs.get(tabId)).url;
+  } catch {
+    return undefined;
+  }
+}
+
+// Removes the report when an in-page navigation moved to another path; query and hash changes keep it
+async function clearReportOnNewPath(tabId: number, url: string): Promise<void> {
+  const key = reportKey(tabId);
+  const stored = (await browser.storage.session.get(key))[key] as StoredReport | undefined;
+  if (!stored || new URL(stored.url).pathname === new URL(url).pathname) return;
+  await browser.storage.session.remove(key);
 }
 
 async function injectContentScript(tabId: number, frameId: number): Promise<void> {
@@ -32,18 +55,23 @@ async function injectContentScript(tabId: number, frameId: number): Promise<void
 async function runAutofill(tabId: number, resumeId: string | null): Promise<AutofillReport> {
   const [settings, profile, defaultResume] = await Promise.all([getSettings(), getProfile(), getDefaultResume()]);
   const resolvedResumeId = resumeId ?? defaultResume?.id ?? null;
-  const report = await runInTab(tabId, resolvedResumeId, {
+  const startUrl = await tabUrl(tabId);
+  const report = await runInTab({
     frames: async () => {
       const frames = (await browser.webNavigation.getAllFrames({ tabId })) ?? [];
       return frames.map(({ frameId, url }) => ({ frameId, url }));
     },
-    prepare: (frameId) => sendToFrame(tabId, frameId, 'frame:prepare', { profile, resumeId: resolvedResumeId }),
+    prepare: (frameId) => sendToFrame(tabId, frameId, 'frame:prepare', { profile, resumeId: resolvedResumeId, frameId }),
     apply: (frameId, results) => sendToFrame(tabId, frameId, 'frame:apply', { results }),
     inject: (frameId) => injectContentScript(tabId, frameId),
-    map: (fields) => mapWithLlm(settings, fields, profile),
+    map: (fields) => keepAlive(mapWithLlm(settings, fields, profile)),
     log: (message, error) => logFailure(message, error),
   });
-  await browser.storage.session.set({ [reportKey(tabId)]: report });
+  // A run that ends after the tab moved to another page would store a report for the wrong page
+  if (startUrl !== undefined && (await tabUrl(tabId)) === startUrl) {
+    const stored: StoredReport = { ...report, url: startUrl };
+    await browser.storage.session.set({ [reportKey(tabId)]: stored });
+  }
   return report;
 }
 
@@ -80,23 +108,26 @@ export default defineBackground(() => {
     .setPanelBehavior({ openPanelOnActionClick: true })
     .catch((error: unknown) => logFailure('could not set the side panel to open from the toolbar', error));
 
-  listen({
-    'llm:test': async () => testConnection(await getSettings()),
-    'profile:importTex': async ({ tex }) => {
-      try {
-        return { ok: true, profile: await importProfileFromTex(await getSettings(), tex) };
-      } catch (error) {
-        return { ok: false, message: error instanceof Error ? error.message : String(error) };
-      }
+  listen(
+    {
+      'llm:test': async () => testConnection(await getSettings()),
+      'profile:importTex': async ({ tex }) => {
+        try {
+          return { ok: true, profile: await importProfileFromTex(await getSettings(), tex) };
+        } catch (error) {
+          return { ok: false, message: error instanceof Error ? error.message : String(error) };
+        }
+      },
+      'resume:pdf': ({ resumeId }) => logged('resume:pdf failed', () => getResumePdfWire(resumeId)),
+      'autofill:run': ({ tabId, resumeId }) => logged('autofill:run failed', () => runAutofillOnce(tabId, resumeId)),
+      'autofill:show': ({ tabId, frameId, id }) =>
+        logged('autofill:show failed', async () => {
+          await sendToFrame(tabId, frameId, 'frame:show', { id });
+          return null;
+        }),
     },
-    'resume:pdf': ({ resumeId }) => logged('resume:pdf failed', () => getResumePdfWire(resumeId)),
-    'autofill:run': ({ tabId, resumeId }) => logged('autofill:run failed', () => runAutofillOnce(tabId, resumeId)),
-    'autofill:show': ({ tabId, frameId, id }) =>
-      logged('autofill:show failed', async () => {
-        await sendToFrame(tabId, frameId, 'frame:show', { id });
-        return null;
-      }),
-  });
+    { fromContent: FROM_CONTENT },
+  );
 
   browser.commands.onCommand.addListener((command, tab) => {
     if (command !== 'autofill' || tab?.id === undefined) return;
@@ -108,6 +139,12 @@ export default defineBackground(() => {
   browser.webNavigation.onCommitted.addListener((details) => {
     if (details.frameId !== 0) return;
     browser.storage.session.remove(reportKey(details.tabId)).catch((error: unknown) => logFailure('could not clear the report', error));
+  });
+
+  // Single-page forms can change step with history.pushState, which onCommitted does not see
+  browser.webNavigation.onHistoryStateUpdated.addListener((details) => {
+    if (details.frameId !== 0) return;
+    return clearReportOnNewPath(details.tabId, details.url).catch((error: unknown) => logFailure('could not clear the report', error));
   });
 
   if (import.meta.env.MODE === 'e2e') {

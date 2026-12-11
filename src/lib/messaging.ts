@@ -33,14 +33,39 @@ type Handlers = {
   [K in MsgType]?: (payload: MessageMap[K][0], sender: Browser.runtime.MessageSender) => Promise<Reply<K>>;
 };
 
-// Register one onMessage listener that answers handled types through sendResponse
-export function listen(handlers: Handlers): void {
+interface ListenOptions {
+  // Types a content script may send; every other type answers content scripts with an error
+  fromContent: MsgType[];
+}
+
+const NOT_FROM_PAGE = 'Not allowed from a page';
+
+function isExtensionPage(sender: Browser.runtime.MessageSender): boolean {
+  return sender.id === browser.runtime.id && (sender.url?.startsWith(browser.runtime.getURL('')) ?? false);
+}
+
+function isContentScript(sender: Browser.runtime.MessageSender): boolean {
+  return sender.id === browser.runtime.id && typeof sender.tab?.id === 'number' && !isExtensionPage(sender);
+}
+
+function senderAllowed(type: MsgType, sender: Browser.runtime.MessageSender, options: ListenOptions): boolean {
+  if (isExtensionPage(sender)) return true;
+  return isContentScript(sender) && options.fromContent.includes(type);
+}
+
+// Register one onMessage listener that answers handled types through sendResponse.
+// With options, only extension pages and, for the listed types, content scripts are answered.
+export function listen(handlers: Handlers, options?: ListenOptions): void {
   browser.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     const msg = message as Msg;
     const handler = handlers[msg.type] as
       | ((payload: unknown, sender: Browser.runtime.MessageSender) => Promise<unknown>)
       | undefined;
     if (!handler) return false;
+    if (options && !senderAllowed(msg.type, sender, options)) {
+      sendResponse({ __error: NOT_FROM_PAGE });
+      return false;
+    }
     handler(msg, sender).then(
       (reply) => sendResponse(reply),
       (error: unknown) => sendResponse({ __error: error instanceof Error ? error.message : String(error) }),

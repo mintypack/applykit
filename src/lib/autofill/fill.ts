@@ -1,7 +1,5 @@
-import type { FieldKind, FillValue } from '../types';
+import type { FieldKind, FillOutcome, FillValue } from '../types';
 import { resolveOptionLabel } from './labels';
-
-export type FillOutcome = { ok: true } | { ok: false; reason: string };
 
 const OPTION_WAIT_MS = 1500;
 const OPTION_POLL_MS = 25;

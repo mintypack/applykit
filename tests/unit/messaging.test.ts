@@ -43,6 +43,40 @@ describe('messaging', () => {
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ __error: 'boom' }));
   });
 
+  it('accepts an extension page opened in a tab', async () => {
+    const spy = vi.spyOn(browser.runtime.onMessage, 'addListener');
+    listen({ 'llm:test': async () => ({ ok: true, model: 'm' }) }, { fromContent: ['resume:pdf'] });
+    const listener = spy.mock.calls[0]?.[0] as unknown as Listener;
+    const sendResponse = vi.fn();
+    const sender = { id: browser.runtime.id, url: browser.runtime.getURL('/sidepanel.html'), tab: { id: 3 } };
+    listener({ type: 'llm:test' }, sender, sendResponse);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true, model: 'm' }));
+  });
+
+  it('accepts resume:pdf from a content script', async () => {
+    const spy = vi.spyOn(browser.runtime.onMessage, 'addListener');
+    listen({ 'resume:pdf': async () => null }, { fromContent: ['resume:pdf'] });
+    const listener = spy.mock.calls[0]?.[0] as unknown as Listener;
+    const sendResponse = vi.fn();
+    listener(
+      { type: 'resume:pdf', resumeId: 'r' },
+      { id: browser.runtime.id, url: 'https://jobs.example.com/apply', tab: { id: 3 } },
+      sendResponse,
+    );
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(null));
+  });
+
+  it('rejects a content script sender for a type not listed as from content', async () => {
+    const spy = vi.spyOn(browser.runtime.onMessage, 'addListener');
+    const handler = vi.fn(async () => ({ ok: true as const, model: 'm' }));
+    listen({ 'llm:test': handler }, { fromContent: ['resume:pdf'] });
+    const listener = spy.mock.calls[0]?.[0] as unknown as Listener;
+    const sendResponse = vi.fn();
+    listener({ type: 'llm:test' }, { id: browser.runtime.id, url: 'https://jobs.example.com/apply', tab: { id: 3 } }, sendResponse);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ __error: 'Not allowed from a page' }));
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it('send rethrows error replies and passes null through', async () => {
     const sendMessage = vi.spyOn(browser.runtime, 'sendMessage') as unknown as MockInstance<(m: unknown) => Promise<unknown>>;
     sendMessage.mockResolvedValueOnce({ __error: 'bad' });

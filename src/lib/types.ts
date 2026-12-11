@@ -136,6 +136,16 @@ export interface AutofillReport {
   at: number;
 }
 
+export type FillOutcome = { ok: true } | { ok: false; reason: string };
+
+export interface Posting {
+  url: string;
+  title: string;
+  text: string;
+  at: number;
+}
+export type DraftReply = { ok: true; text: string; unverified: string[] } | { ok: false; message: string; hint?: string };
+
 export type TestResult = { ok: true; model: string } | { ok: false; message: string; hint?: string };
 
 // [request payload without `type`, reply]
@@ -145,9 +155,22 @@ export interface MessageMap {
   'resume:pdf': [{ resumeId: string }, ResumePdfWire | null];
   'autofill:run': [{ tabId: number; resumeId: string | null }, AutofillReport];
   'autofill:show': [{ tabId: number; frameId: number; id: string }, null];
-  'frame:prepare': [{ profile: Profile; resumeId: string | null }, PrepareResult | null]; // null = frame skipped
-  'frame:apply': [{ results: MappingResult[] }, FrameReport];
+  'frame:prepare': [{ profile: Profile; resumeId: string | null; frameId: number }, PrepareResult | null]; // null = frame skipped
+  'frame:apply': [{ results: MappingResult[] }, FrameReport]; // sent to every prepared frame, results may be empty
   'frame:show': [{ id: string }, null];
+  'frame:insert': [{ id: string; text: string }, FillOutcome];
+  'memory:learnAnswer': [{ frameId: number; id: string; answer: string }, null];
+  'memory:undo': [{ undoId: string }, null];
+  'memory:addNote': [{ text: string; source: 'manual' }, { ok: true } | { ok: false; message: string }];
+  'page:text': [object, { title: string; text: string }];
+  'posting:capture': [{ tabId: number; force: boolean }, Posting | null];
+  'posting:paste': [{ tabId: number; text: string }, Posting];
+  'draft:make': [{ tabId: number; question: string; maxLength: number | null; note: string | null }, DraftReply];
+  'draft:insert': [
+    { tabId: number; frameId: number; id: string; question: string; text: string; draft: string },
+    { ok: true } | { ok: false; message: string },
+  ];
+  'draft:open': [{ id: string }, { opened: boolean }];
 }
 export type MsgType = keyof MessageMap;
 export type Msg = { [K in MsgType]: { type: K } & MessageMap[K][0] }[MsgType];
