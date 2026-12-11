@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { send } from '@/lib/messaging';
 import { listResumes } from '@/lib/storage/resumes';
-import type { AutofillReport, Posting, Resume } from '@/lib/types';
+import { onJobBoard } from '@/lib/tracker/identity';
+import type { AutofillReport, Keywords, MatchScore, Posting, Resume } from '@/lib/types';
 import { AnswerCards } from './AnswerCards';
+import { MatchSection } from './MatchSection';
 import { Remembered } from './Remembered';
 
 interface PageInfo {
@@ -54,6 +56,7 @@ function messageOf(error: unknown): string {
 export function ApplyTab() {
   const [page, setPage] = useState<PageInfo | null>(null);
   const [resumes, setResumes] = useState<Resume[]>([]);
+  const [allResumes, setAllResumes] = useState<Resume[]>([]);
   const [hasAnyResume, setHasAnyResume] = useState(false);
   const [resumeId, setResumeId] = useState<string>('');
   const [report, setReport] = useState<AutofillReport | null>(null);
@@ -62,6 +65,10 @@ export function ApplyTab() {
   const [posting, setPosting] = useState<Posting | null>(null);
   const [openerPosting, setOpenerPosting] = useState<Posting | null>(null);
   const [pasted, setPasted] = useState('');
+  const [ownerPostingAt, setOwnerPostingAt] = useState<number | null>(null);
+  const [, setKeywords] = useState<Keywords | null>(null);
+  const [, setScores] = useState<Record<string, MatchScore | null>>({});
+  const touched = useRef(false);
   const tabId = page?.tabId;
   const openerTabId = page?.openerTabId;
 
@@ -90,6 +97,7 @@ export function ApplyTab() {
   useEffect(() => {
     void listResumes().then((all) => {
       const withPdf = all.filter((r) => r.pdfName !== null);
+      setAllResumes(all);
       setHasAnyResume(all.length > 0);
       setResumes(withPdf);
       setResumeId((current) => current || (withPdf.find((r) => r.isDefault) ?? withPdf[0])?.id || '');
@@ -121,6 +129,7 @@ export function ApplyTab() {
     let alive = true;
     const key = postingKey(tabId);
     setPosting(null);
+    setOwnerPostingAt(null);
     setPasted('');
     void browser.storage.session.get(key).then((stored) => {
       if (alive) setPosting((stored[key] as Posting | undefined) ?? null);
@@ -149,6 +158,16 @@ export function ApplyTab() {
     };
   }, [openerTabId]);
 
+  const postingUrl = posting?.url;
+  const postingText = posting?.text;
+  useEffect(() => {
+    touched.current = false;
+  }, [postingUrl, postingText]);
+
+  const preselect = useCallback((id: string) => {
+    if (!touched.current) setResumeId(id);
+  }, []);
+
   // Asks for a capture once the tab settles after a load or a URL change
   useEffect(() => {
     if (tabId === undefined) return;
@@ -173,7 +192,8 @@ export function ApplyTab() {
     if (tabId === undefined) return;
     setProblem(null);
     try {
-      await send('posting:capture', { tabId, force: true });
+      const captured = await send('posting:capture', { tabId, force: true });
+      if (captured) setOwnerPostingAt(captured.at);
     } catch (error) {
       setProblem(`Couldn't read this page: ${messageOf(error)}`);
     }
@@ -183,7 +203,8 @@ export function ApplyTab() {
     if (tabId === undefined) return;
     setProblem(null);
     try {
-      await send('posting:paste', { tabId, text: pasted });
+      const saved = await send('posting:paste', { tabId, text: pasted });
+      setOwnerPostingAt(saved.at);
       setPasted('');
     } catch (error) {
       setProblem(`Couldn't save the posting: ${messageOf(error)}`);
@@ -193,6 +214,7 @@ export function ApplyTab() {
   const copyFromOpener = async () => {
     if (tabId === undefined || !openerPosting) return;
     await browser.storage.session.set({ [postingKey(tabId)]: openerPosting });
+    setOwnerPostingAt(openerPosting.at);
   };
 
   const autofill = async () => {
@@ -231,7 +253,10 @@ export function ApplyTab() {
         ) : (
           <div className="field">
             <label htmlFor="apply-resume">Applying with</label>
-            <select id="apply-resume" value={resumeId} onChange={(e) => setResumeId(e.target.value)}>
+            <select id="apply-resume" value={resumeId} onChange={(e) => {
+                touched.current = true;
+                setResumeId(e.target.value);
+              }}>
               {resumes.map((resume) => (
                 <option key={resume.id} value={resume.id}>
                   {resume.name}
@@ -273,6 +298,19 @@ export function ApplyTab() {
           </button>
         </div>
       </section>
+
+      {posting && tabId !== undefined && (
+        <MatchSection
+          tabId={tabId}
+          posting={posting}
+          auto={onJobBoard(posting.url) || ownerPostingAt === posting.at}
+          resumes={allResumes}
+          selectedId={resumeId}
+          onBest={preselect}
+          onKeywords={setKeywords}
+          onScores={setScores}
+        />
+      )}
 
       {problem && <p className="status bad">{problem}</p>}
 

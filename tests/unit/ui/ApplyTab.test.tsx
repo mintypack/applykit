@@ -81,8 +81,8 @@ describe('ApplyTab', () => {
 
   it('runs autofill with the default resume and shows Filling... meanwhile', async () => {
     const tabId = await seedTab();
-    await addResume({ name: 'first', pdf: PDF });
-    const second = await addResume({ name: 'second', pdf: PDF });
+    await addResume({ name: 'first', pdf: PDF, text: 'x' });
+    const second = await addResume({ name: 'second', pdf: PDF, text: 'x' });
     expect(second.isDefault).toBe(false);
     let finish: (report: AutofillReport) => void = () => undefined;
     const sendSpy = vi.spyOn(messaging, 'send').mockImplementation(() => new Promise((resolve) => (finish = resolve as typeof finish)));
@@ -100,7 +100,7 @@ describe('ApplyTab', () => {
   it('lists only resumes that have a PDF', async () => {
     await seedTab();
     await addResume({ name: 'tex only', tex: '\\documentclass{article}' });
-    await addResume({ name: 'with pdf', pdf: PDF });
+    await addResume({ name: 'with pdf', pdf: PDF, text: 'x' });
     render(<ApplyTab />);
     const select = (await screen.findByLabelText('Applying with')) as HTMLSelectElement;
     expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['with pdf']);
@@ -125,6 +125,103 @@ describe('ApplyTab', () => {
     await seedTab();
     render(<ApplyTab />);
     expect(await screen.findByText('No resumes yet. Add one in Profile.')).toBeTruthy();
+  });
+
+  describe('match score', () => {
+    const KEYWORDS = {
+      title: 'Engineer',
+      company: 'Acme',
+      location: '',
+      high: [{ term: 'Python', variants: [] }],
+      low: [{ term: 'Kafka', variants: [] }],
+    };
+    const reply = { ok: true, keywords: KEYWORDS };
+    const OTHER_PAGE = 'https://news.example.com/story';
+
+    function optionValue(select: HTMLSelectElement, name: string): string | undefined {
+      return Array.from(select.options).find((o) => o.textContent === name)?.value;
+    }
+
+    async function seedPage(url: string) {
+      vi.spyOn(browser.tabs, 'query').mockImplementation(async () => [{ id: TAB_ID, title: 'Page', url } as Browser.tabs.Tab]);
+    }
+
+    function mockSend(captured: unknown = null) {
+      return vi.spyOn(messaging, 'send').mockImplementation((async (type: string) => {
+        if (type === 'match:keywords') return reply;
+        if (type === 'posting:capture') return captured;
+        return null;
+      }) as never);
+    }
+
+    it("does not override the owner's pick", async () => {
+      await seedPage('https://boards.greenhouse.io/acme/jobs/1');
+      await addResume({ name: 'A', pdf: PDF, text: 'Python Kafka' });
+      await addResume({ name: 'B', pdf: PDF, text: 'Kafka' });
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      vi.spyOn(messaging, 'send').mockImplementation((async (type: string) => {
+        if (type === 'match:keywords') {
+          await gate;
+          return reply;
+        }
+        return null;
+      }) as never);
+      await browser.storage.session.set({ [`posting:${TAB_ID}`]: { url: 'https://boards.greenhouse.io/acme/jobs/1', title: 'Eng', text: 'x', at: 1 } });
+      render(<ApplyTab />);
+
+      const select = (await screen.findByLabelText('Applying with')) as HTMLSelectElement;
+      await screen.findByText('Posting: Eng (boards.greenhouse.io)');
+      fireEvent.change(select, { target: { value: optionValue(select, 'B') } });
+      release();
+      expect(await screen.findByText('A 100% Excellent')).toBeTruthy();
+      expect(select.value).toBe(optionValue(select, 'B'));
+    });
+
+    it('preselects the best resume when the owner has not chosen', async () => {
+      await seedPage('https://boards.greenhouse.io/acme/jobs/1');
+      await addResume({ name: 'A', pdf: PDF, text: 'Kafka' });
+      await addResume({ name: 'B', pdf: PDF, text: 'Python Kafka' });
+      mockSend();
+      await browser.storage.session.set({ [`posting:${TAB_ID}`]: { url: 'https://boards.greenhouse.io/acme/jobs/1', title: 'Eng', text: 'x', at: 1 } });
+      render(<ApplyTab />);
+
+      const select = (await screen.findByLabelText('Applying with')) as HTMLSelectElement;
+      await waitFor(() => expect(optionValue(select, 'B')).toBe(select.value));
+    });
+
+    it('a posting the owner set is scored by itself', async () => {
+      await seedPage(OTHER_PAGE);
+      await addResume({ name: 'A', pdf: PDF, text: 'Python' });
+      const posting = { url: OTHER_PAGE, title: 'Story', text: 'Python wanted', at: 1 };
+      await browser.storage.session.set({ [`posting:${TAB_ID}`]: posting });
+      const sendSpy = mockSend(posting);
+      render(<ApplyTab />);
+
+      await screen.findByRole('button', { name: 'Score this page' });
+      expect(sendSpy.mock.calls.filter(([type]) => type === 'match:keywords')).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Use this page as the posting' }));
+      await waitFor(() => expect(sendSpy).toHaveBeenCalledWith('match:keywords', { tabId: TAB_ID }));
+      expect(screen.queryByRole('button', { name: 'Score this page' })).toBeNull();
+    });
+
+    it("a recapture of the same posting keeps the owner's pick", async () => {
+      await seedPage('https://boards.greenhouse.io/acme/jobs/1');
+      await addResume({ name: 'A', pdf: PDF, text: 'Python Kafka' });
+      await addResume({ name: 'B', pdf: PDF, text: 'Kafka' });
+      const sendSpy = mockSend();
+      const posting = { url: 'https://boards.greenhouse.io/acme/jobs/1', title: 'Eng', text: 'x', at: 1 };
+      await browser.storage.session.set({ [`posting:${TAB_ID}`]: posting });
+      render(<ApplyTab />);
+
+      const select = (await screen.findByLabelText('Applying with')) as HTMLSelectElement;
+      await screen.findByText('A 100% Excellent');
+      fireEvent.change(select, { target: { value: optionValue(select, 'B') } });
+      await browser.storage.session.set({ [`posting:${TAB_ID}`]: { ...posting, at: 2 } });
+      await waitFor(() => expect(sendSpy.mock.calls.filter(([type]) => type === 'match:keywords')).toHaveLength(2));
+      await screen.findByText('A 100% Excellent');
+      expect(select.value).toBe(optionValue(select, 'B'));
+    });
   });
 
   describe('posting', () => {
