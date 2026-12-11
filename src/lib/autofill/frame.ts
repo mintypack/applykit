@@ -13,7 +13,6 @@ export interface PrepareInput {
 const CAPTCHA_SRC = /recaptcha|hcaptcha|challenges\.cloudflare\.com/;
 const ACCENT = 'oklch(0.76 0.08 185)';
 const HIGHLIGHT_MS = 2000;
-const CHECK_VALUE_REASON = 'Tick this box yourself';
 
 let scan: ScanResult | null = null;
 
@@ -36,10 +35,6 @@ async function fillAndRecord(
   report: FrameReport,
   resumeFile?: File,
 ): Promise<boolean> {
-  if (value.kind === 'check') {
-    report.toCheck.push({ id: field.id, label: field.label, reason: CHECK_VALUE_REASON });
-    return false;
-  }
   const els = scan?.elements.get(field.id) ?? [];
   const outcome = await fillElement(els, field.kind, value, resumeFile);
   if (!outcome.ok) {

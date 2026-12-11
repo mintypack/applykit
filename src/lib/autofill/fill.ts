@@ -96,6 +96,11 @@ function fillCheckboxes(members: Element[], wanted: string[]): FillOutcome {
   return { ok: true };
 }
 
+function fillCheckbox(box: HTMLInputElement, checked: boolean): FillOutcome {
+  if (box.checked !== checked) box.click();
+  return { ok: true };
+}
+
 function fillFile(el: HTMLInputElement, file: File | undefined): FillOutcome {
   if (!file) return NO_RESUME;
   const transfer = new DataTransfer();
@@ -149,8 +154,6 @@ async function fillCombobox(el: Element, wanted: string): Promise<FillOutcome> {
 export async function fillElement(els: Element[], kind: FieldKind, value: FillValue, resumeFile?: File): Promise<FillOutcome> {
   const first = els[0];
   if (!first) return { ok: false, reason: 'Field not found on page' };
-  if (value.kind === 'check') return WRONG_VALUE;
-
   switch (kind) {
     case 'file':
       if (value.kind !== 'resume') return WRONG_VALUE;
@@ -161,6 +164,7 @@ export async function fillElement(els: Element[], kind: FieldKind, value: FillVa
     }
     case 'checkbox':
     case 'checkboxGroup':
+      if (value.kind === 'check') return kind === 'checkbox' && first instanceof HTMLInputElement ? fillCheckbox(first, value.checked) : WRONG_VALUE;
       if (value.kind === 'options') return fillCheckboxes(els, value.options);
       return value.kind === 'option' ? fillCheckboxes(els, [value.option]) : WRONG_VALUE;
     case 'select': {

@@ -71,12 +71,27 @@ describe('fillElement', () => {
     expect(boxes.map((b) => b.checked)).toEqual([false, true]);
   });
 
-  it('never fills a check value', async () => {
+  it('ticks an unticked checkbox', async () => {
     document.body.innerHTML = '<input type="checkbox" />';
     const box = el<HTMLInputElement>('input');
-    const result = await fillElement([box], 'checkbox', { kind: 'check', checked: true });
+    expect(await fillElement([box], 'checkbox', { kind: 'check', checked: true })).toEqual({ ok: true });
+    expect(box.checked).toBe(true);
+  });
+
+  it('leaves an already ticked checkbox alone', async () => {
+    document.body.innerHTML = '<input type="checkbox" checked />';
+    const box = el<HTMLInputElement>('input');
+    const onClick = vi.fn();
+    box.addEventListener('click', onClick);
+    expect(await fillElement([box], 'checkbox', { kind: 'check', checked: true })).toEqual({ ok: true });
+    expect(box.checked).toBe(true);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('rejects a check value on a non-checkbox field', async () => {
+    document.body.innerHTML = '<input type="text" />';
+    const result = await fillElement([el('input')], 'text', { kind: 'check', checked: true });
     expect(result.ok).toBe(false);
-    expect(box.checked).toBe(false);
   });
 
   it('attaches the resume to a file input', async () => {
