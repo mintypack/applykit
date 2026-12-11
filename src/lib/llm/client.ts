@@ -5,6 +5,9 @@ export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: stri
 
 const OLLAMA_HINT = 'Ollama blocks browser extensions by default. Set OLLAMA_ORIGINS=chrome-extension://* and restart Ollama.';
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const TIMEOUT_MS = 60_000;
+const TIMEOUT_MESSAGE = 'The model did not answer within 60 seconds';
+const MAX_DETAIL_CHARS = 300;
 
 export class LlmError extends Error {
   status?: number;
@@ -26,17 +29,27 @@ function isLocalHost(baseUrl: string): boolean {
   }
 }
 
-// Extracts the provider's error message from a JSON body, falling back to the raw text
+// Provider error message from a parsed JSON body, or null when there is none
+function providerError(parsed: { error?: { message?: unknown } | string; message?: unknown }): string | null {
+  if (typeof parsed.error === 'string') return parsed.error;
+  if (typeof parsed.error?.message === 'string') return parsed.error.message;
+  if (typeof parsed.message === 'string') return parsed.message;
+  return null;
+}
+
+// Extracts the provider's error message from a JSON body, falling back to the raw text, capped in length
 function errorDetail(body: string): string {
+  let detail = body.trim();
   try {
-    const parsed = JSON.parse(body) as { error?: { message?: unknown } | string; message?: unknown };
-    if (typeof parsed.error === 'string') return parsed.error;
-    if (typeof parsed.error?.message === 'string') return parsed.error.message;
-    if (typeof parsed.message === 'string') return parsed.message;
+    detail = providerError(JSON.parse(body) as Parameters<typeof providerError>[0]) ?? detail;
   } catch {
     // Body is not JSON
   }
-  return body.trim().slice(0, 300);
+  return detail.slice(0, MAX_DETAIL_CHARS);
+}
+
+function isTimeout(error: unknown): boolean {
+  return error instanceof Error && error.name === 'TimeoutError';
 }
 
 async function post(settings: Settings, group: TaskGroup, messages: ChatMessage[], json: boolean): Promise<string> {
@@ -50,14 +63,20 @@ async function post(settings: Settings, group: TaskGroup, messages: ChatMessage[
   if (effort !== null) body.reasoning_effort = effort;
 
   let response: Response;
+  let raw: string;
   try {
-    response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+    response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (error) {
+    if (isTimeout(error)) throw new LlmError(TIMEOUT_MESSAGE);
     const reason = error instanceof Error ? error.message : String(error);
     throw new LlmError(`Could not reach ${settings.baseUrl}: ${reason}`, { hint: local ? OLLAMA_HINT : undefined });
   }
-
-  const raw = await response.text();
+  try {
+    raw = await response.text();
+  } catch (error) {
+    if (isTimeout(error)) throw new LlmError(TIMEOUT_MESSAGE);
+    throw error;
+  }
   if (!response.ok) {
     if (json && response.status === 400 && raw.includes('response_format')) {
       return post(settings, group, messages, false);
@@ -69,13 +88,18 @@ async function post(settings: Settings, group: TaskGroup, messages: ChatMessage[
     });
   }
 
-  let content: unknown;
+  let parsed: { choices?: { message?: { content?: unknown } }[]; error?: { message?: unknown } | string };
   try {
-    content = (JSON.parse(raw) as { choices?: { message?: { content?: unknown } }[] }).choices?.[0]?.message?.content;
+    parsed = (JSON.parse(raw) ?? {}) as typeof parsed;
   } catch {
     throw new LlmError('LLM response was not valid JSON', { status: response.status });
   }
+  const content = parsed.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || content.trim() === '') {
+    // Some providers, OpenRouter among them, answer 200 with an error body
+    if (parsed.error !== undefined) {
+      throw new LlmError(`LLM provider error: ${errorDetail(raw)}`, { status: response.status });
+    }
     throw new LlmError('LLM response had no message content (empty or missing choices[0].message.content)', {
       status: response.status,
     });

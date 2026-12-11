@@ -35,6 +35,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('chatJson failures', () => {
+  it('passes an abort signal and reports a timeout in plain words', async () => {
+    fetchMock.mockRejectedValue(new DOMException('The operation timed out.', 'TimeoutError'));
+    const error = await chatJson(settings, 'autofill', messages).catch((e: unknown) => e);
+    expect(fetchMock.mock.calls[0]![1].signal).toBeInstanceOf(AbortSignal);
+    expect(error).toBeInstanceOf(LlmError);
+    expect((error as LlmError).message).toBe('The model did not answer within 60 seconds');
+  });
+
+  it('reports a timeout while the body is still arriving', async () => {
+    const response = new Response('{}', { status: 200 });
+    vi.spyOn(response, 'text').mockRejectedValue(new DOMException('The operation timed out.', 'TimeoutError'));
+    fetchMock.mockResolvedValue(response);
+    await expect(chatJson(settings, 'autofill', messages)).rejects.toThrow('The model did not answer within 60 seconds');
+  });
+
+  it('surfaces the provider error from a 200 body with no content', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: 'Rate limit exceeded: free-models-per-day', code: 429 } }), { status: 200 }),
+    );
+    await expect(chatJson(settings, 'autofill', messages)).rejects.toThrow(
+      'LLM provider error: Rate limit exceeded: free-models-per-day',
+    );
+  });
+
+  it('caps a long JSON error message at 300 characters', async () => {
+    fetchMock.mockResolvedValue(errResponse(500, { error: { message: 'x'.repeat(1000) } }));
+    const error = (await chatJson(settings, 'autofill', messages).catch((e: unknown) => e)) as LlmError;
+    expect(error.message).toBe(`LLM request failed (500): ${'x'.repeat(300)}`);
+  });
+});
+
 describe('chatJson', () => {
   it('sends reasoning_effort when set', async () => {
     fetchMock.mockResolvedValue(okResponse('{"a":1}'));
