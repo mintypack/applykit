@@ -1,0 +1,16 @@
+# Personal data: resumes, tracker exports, reference notes
+*.tex
+*.csv
+*.pdf
+posts.txt
+*:Zone.Identifier
+
+# Agent and planning files stay local
+CLAUDE.md
+AGENTS.md
+.claude/
+.superpowers/
+docs/
+
+node_modules/
+dist/
