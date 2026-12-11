@@ -11,7 +11,7 @@ const TEXT_AND_CHOICE_KINDS: FieldKind[] = ['text', 'email', 'tel', 'url', 'text
 const CHOICE_KINDS: FieldKind[] = ['select', 'radio', 'combobox'];
 
 // Labels about someone or something other than the applicant
-const NOT_THE_APPLICANT = /\b(employers?|compan(y|ies)|references?|referr\w*|supervisors?|managers?|school|emergency|spouse|relative)\b/;
+const NOT_THE_APPLICANT = /\b(birth|citizenship|extension|alternate|alternative|secondary|country code|dial(ing)? code|type|cover letter|employers?|compan(y|ies)|references?|referr\w*|supervisors?|managers?|school|emergency|spouse|relative)\b/;
 
 // Ordered: the first matching rule wins, so specific rules come before general ones
 const RULES: Rule[] = [
@@ -25,10 +25,10 @@ const RULES: Rule[] = [
   { test: /github/, path: 'links.github' },
   { test: /\bportfolio\b|\bwebsite\b|\bweb site\b|\bpersonal (site|url)\b/, path: 'links.portfolio' },
   { test: /^(street )?address( line)?( 1)?$|\baddress line 1\b|\bstreet address\b/, path: 'address.line1' },
-  { test: /^city\b|\bcity$/, path: 'address.city' },
-  { test: /^(state|province)\b|\b(state|province)$|state\s*[/,]\s*province|state or province/, path: 'address.state' },
+  { test: /^city( of residence)?$/, path: 'address.city' },
+  { test: /^(state|province)( of residence)?$|state\s*[/,]\s*province|state or province/, path: 'address.state' },
   { test: /\b(postal|zip)( code)?\b|\bpostcode\b/, path: 'address.postalCode' },
-  { test: /^country\b|\bcountry$/, path: 'address.country' },
+  { test: /^country( of residence)?$|^country$/, path: 'address.country' },
   { test: /\b(resume|cv|curriculum vitae)\b/, path: 'resume', kinds: ['file'] },
 ];
 
@@ -87,9 +87,10 @@ const US_STATES: Record<string, string> = {
 };
 
 // Equivalent spellings of a value: itself, and its state abbreviation or full name
-function spellings(value: string): string[] {
+function spellings(value: string, pairStates: boolean): string[] {
   const lower = value.trim().toLowerCase();
   const forms = [lower];
+  if (!pairStates) return forms;
   for (const [abbreviation, name] of Object.entries(US_STATES)) {
     if (lower === abbreviation.toLowerCase()) forms.push(name.toLowerCase());
     if (lower === name.toLowerCase()) forms.push(abbreviation.toLowerCase());
@@ -97,8 +98,8 @@ function spellings(value: string): string[] {
   return forms;
 }
 
-function findOption(options: string[], value: string): string | null {
-  const forms = spellings(value);
+function findOption(options: string[], value: string, pairStates: boolean): string | null {
+  const forms = spellings(value, pairStates);
   return options.find((option) => forms.includes(option.trim().toLowerCase())) ?? null;
 }
 
@@ -113,6 +114,6 @@ export function matchRule(field: ScannedField, profile: Profile): { value: FillV
   if (profileValue === null) return null;
   if (!CHOICE_KINDS.includes(field.kind)) return { value: { kind: 'text', text: profileValue }, path: rule.path };
 
-  const option = findOption(field.options, profileValue);
+  const option = findOption(field.options, profileValue, rule.path === 'address.state');
   return option === null ? null : { value: { kind: 'option', option }, path: rule.path };
 }

@@ -38,6 +38,40 @@ const matches: Array<[string, string, string, string]> = [
   ['Country', 'address.country', 'United States', 'Country of employer'],
 ];
 
+const EXPECTED: Record<string, string[][]> = {
+  custom: [
+    ['First Name', 'firstName'],
+    ['Full name', 'fullName'],
+    ['Email address', 'email'],
+    ['Mobile phone', 'phone'],
+    ['City', 'address.city'],
+    ['Country of residence', 'address.country'],
+    ['LinkedIn profile URL', 'links.linkedin'],
+    ['Website', 'links.portfolio'],
+    ['Website', 'links.portfolio'],
+    ['Resume/CV', 'resume'],
+  ],
+  greenhouse: [
+    ['First Name', 'firstName'],
+    ['Last Name', 'lastName'],
+    ['Email', 'email'],
+    ['Phone', 'phone'],
+    ['Resume/CV', 'resume'],
+    ['Website', 'links.portfolio'],
+    ['LinkedIn Profile', 'links.linkedin'],
+  ],
+  lever: [
+    ['Resume/CV', 'resume'],
+    ['Full name', 'fullName'],
+    ['Email', 'email'],
+    ['Phone', 'phone'],
+    ['LinkedIn URL', 'links.linkedin'],
+    ['GitHub URL', 'links.github'],
+    ['Portfolio URL', 'links.portfolio'],
+    ['Preferred Name | What would you like us to call you?', 'preferredName'],
+  ],
+};
+
 describe('matchRule', () => {
   it.each(matches)('%s fills %s and ignores its decoy', (label, path, text, decoy) => {
     expect(matchRule(field(label), profile)).toEqual({ path, value: { kind: 'text', text } });
@@ -49,10 +83,31 @@ describe('matchRule', () => {
     expect(matchRule(field('Email', 'checkbox'), profile)).toBeNull();
   });
 
+  it.each([
+    'Country of citizenship',
+    'Country of birth',
+    'City of birth',
+    'State of birth',
+    'Country code',
+    'Phone extension',
+    'Phone type',
+    'Alternate email',
+    'Secondary phone',
+  ])('does not fill "%s"', (label) => {
+    expect(matchRule(field(label), profile)).toBeNull();
+    expect(matchRule(field(label, 'select', ['United States', 'MI', 'Michigan']), profile)).toBeNull();
+  });
+
+  it('pairs state abbreviations only for the state rule', () => {
+    const washington = { ...profile, address: { ...profile.address, city: 'Washington' } };
+    expect(matchRule(field('City', 'select', ['WA']), washington)).toBeNull();
+  });
+
   it('matches resume and CV file fields but not cover letters', () => {
     expect(matchRule(field('Resume/CV', 'file'), profile)).toEqual({ path: 'resume', value: { kind: 'resume' } });
     expect(matchRule(field('CV', 'file'), profile)).toEqual({ path: 'resume', value: { kind: 'resume' } });
     expect(matchRule(field('Cover letter', 'file'), profile)).toBeNull();
+    expect(matchRule(field('Upload resume or cover letter', 'file'), profile)).toBeNull();
     expect(matchRule(field('Resume', 'text'), profile)).toBeNull();
   });
 
@@ -86,12 +141,13 @@ describe('matchRule', () => {
     expect(matchRule(field('Full name'), { ...profile, lastName: '' })).toBeNull();
   });
 
-  it('matches real fixture labels', () => {
-    const html = readFileSync(resolve(__dirname, '../../fixtures/forms/custom.html'), 'utf8');
-    document.documentElement.innerHTML = html;
-    const paths = scanFields(document, { checkGeometry: false }).fields.map((f) => [f.label, matchRule(f, profile)?.path]);
-    expect(paths).toContainEqual(['First Name', 'firstName']);
-    expect(paths).toContainEqual(['Full name', 'fullName']);
-    expect(paths).toContainEqual(['City', 'address.city']);
+  it.each(['custom', 'greenhouse', 'lever'])('matches the expected labels in %s.html', (name) => {
+    document.documentElement.innerHTML = readFileSync(resolve(__dirname, `../../fixtures/forms/${name}.html`), 'utf8');
+    const { fields } = scanFields(document, { checkGeometry: false });
+    const matched = fields.flatMap((f) => {
+      const result = matchRule(f, profile);
+      return result ? [[f.label, result.path]] : [];
+    });
+    expect(matched).toEqual(EXPECTED[name]);
   });
 });
