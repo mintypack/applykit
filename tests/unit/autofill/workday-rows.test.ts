@@ -368,6 +368,22 @@ describe('Workday websites', () => {
     expect(filledLabels(report)).toEqual(['Website 1: URL', 'Website 2: URL', 'Website 3: URL']);
   });
 
+  it('a link with no scheme matches its https row, so no Add', async () => {
+    load('workday-websites.html');
+    type('[name="url"]', 'https://github.com/ada');
+    const { report } = await run(profileWithLinks({ github: 'GitHub.com/ada/' }));
+    expect(addClicks(WEBSITES_SECTION)).toBe(0);
+    expect(urls()).toEqual(['https://github.com/ada']);
+    expect(report).toEqual({ filled: [], toCheck: [], questions: [] });
+  });
+
+  it('a link with no scheme is filled as https', async () => {
+    load('workday-websites.html');
+    const { report } = await run(profileWithLinks({ linkedin: 'linkedin.com/in/ada' }));
+    expect(urls()).toEqual(['https://linkedin.com/in/ada']);
+    expect(filledLabels(report)).toEqual(['Website 1: URL']);
+  });
+
   it('a profile with no links clicks nothing', async () => {
     load('workday-websites.html');
     const { report } = await run(profileWithLinks({ linkedin: '  ' }));

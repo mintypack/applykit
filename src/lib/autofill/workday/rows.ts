@@ -168,14 +168,20 @@ function same(a: string, b: string): boolean {
   return normalize(a).toLowerCase() === normalize(b).toLowerCase();
 }
 
+// Trimmed text, read as https:// when it names no scheme
+function withScheme(value: string): string {
+  const trimmed = value.trim();
+  return trimmed === '' || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
 // A URL with its scheme and host lowercased, http read as https and no trailing slash; text that is not a URL is only trimmed
 function urlKey(value: string): string {
-  const trimmed = value.trim();
+  const full = withScheme(value);
   let url: URL;
   try {
-    url = new URL(trimmed);
+    url = new URL(full);
   } catch {
-    return trimmed.replace(/\/$/, '');
+    return full.replace(/\/$/, '');
   }
   const scheme = url.protocol === 'http:' ? 'https:' : url.protocol;
   return `${scheme}//${url.host}${url.pathname}${url.search}${url.hash}`.replace(/\/$/, '');
@@ -281,11 +287,11 @@ async function fillSection<E>(doc: Document, section: Section<E>, entries: E[], 
   }
 }
 
-// The profile's links in order, without blanks or repeats
+// The profile's links in order, each with a scheme, without blanks or repeats
 function links(profile: Profile): string[] {
   const { linkedin, github, portfolio } = profile.links;
   const kept: string[] = [];
-  for (const link of [linkedin, github, portfolio].map((value) => value.trim())) {
+  for (const link of [linkedin, github, portfolio].map(withScheme)) {
     if (link && !kept.some((other) => urlKey(other) === urlKey(link))) kept.push(link);
   }
   return kept;
