@@ -83,6 +83,7 @@ export interface ScannedField {
   required: boolean;
   maxLength: number | null;
   hasValue: boolean;
+  section: string; // heading or group label the field sits under; '' when none or equal to the label
 }
 
 export type FillValue =

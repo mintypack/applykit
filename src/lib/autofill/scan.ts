@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { FieldKind, ScannedField } from '../types';
-import { resolveGroupLabel, resolveLabel, resolveOptionLabel } from './labels';
+import { resolveGroupLabel, resolveLabel, resolveOptionLabel, resolveSection } from './labels';
 
 export interface ScanOptions {
   checkGeometry?: boolean;
@@ -221,14 +221,16 @@ export function scanFields(root: Document, opts: ScanOptions = {}): ScanResult {
     const first = entry.members[0];
     if (!first) continue;
     const id = idFor(first);
+    const label = kind === 'radio' || kind === 'checkboxGroup' ? resolveGroupLabel(first) : resolveLabel(first);
     fields.push({
       id,
-      label: kind === 'radio' || kind === 'checkboxGroup' ? resolveGroupLabel(first) : resolveLabel(first),
+      label,
       kind,
       options: optionsOf(kind, entry.members),
       required: isRequired(entry.members),
       maxLength: maxLengthOf(first),
       hasValue: hasValueOf(kind, entry.members),
+      section: resolveSection(first, label),
     });
     elements.set(id, entry.members);
   }

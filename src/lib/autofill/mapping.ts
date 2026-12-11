@@ -18,6 +18,7 @@ For each field, reply with one action:
 Rules:
 - Only use paths from the index of available paths. Never invent values or paths.
 - Never guess. If the profile has no matching data, use skip.
+- A field's "section" is the heading or group it sits under. Fields in a section about someone else (references, emergency contact) are not the applicant's: use skip.
 - Reply with JSON only, in this shape:
 {"fields":[
 {"id":"af-3","action":"fill","path":"address.city"},
@@ -53,6 +54,7 @@ export function buildMappingPrompt(fields: ScannedField[], profile: Profile): Ch
     id: f.id,
     label: f.label,
     kind: f.kind,
+    ...(f.section ? { section: f.section } : {}),
     ...(f.options.length > 0 ? { options: f.options } : {}),
     ...(f.required ? { required: true } : {}),
   }));

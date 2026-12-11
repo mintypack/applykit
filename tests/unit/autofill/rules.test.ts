@@ -17,8 +17,8 @@ const profile: Profile = {
   links: { linkedin: 'https://linkedin.com/in/ada', github: 'https://github.com/ada', portfolio: 'https://ada.dev' },
 };
 
-function field(label: string, kind: FieldKind = 'text', options: string[] = []): ScannedField {
-  return { id: 'af-1', label, kind, options, required: false, maxLength: null, hasValue: false };
+function field(label: string, kind: FieldKind = 'text', options: string[] = [], section = ''): ScannedField {
+  return { id: 'af-1', label, kind, options, required: false, maxLength: null, hasValue: false, section };
 }
 
 const matches: Array<[string, string, string, string]> = [
@@ -68,7 +68,6 @@ const EXPECTED: Record<string, string[][]> = {
     ['LinkedIn URL', 'links.linkedin'],
     ['GitHub URL', 'links.github'],
     ['Portfolio URL', 'links.portfolio'],
-    ['Preferred Name | What would you like us to call you?', 'preferredName'],
   ],
 };
 
@@ -76,6 +75,83 @@ describe('matchRule', () => {
   it.each(matches)('%s fills %s and ignores its decoy', (label, path, text, decoy) => {
     expect(matchRule(field(label), profile)).toEqual({ path, value: { kind: 'text', text } });
     expect(matchRule(field(decoy), profile)).toBeNull();
+  });
+
+  it.each([
+    'How many years of mobile development experience do you have?',
+    'Describe your experience with GitHub Actions and CI',
+    'How did you hear about this role? (LinkedIn, Indeed, other)',
+    'Do you have experience with cell-based architecture?',
+    'What email tools have you used?',
+  ])('leaves the question "%s" to the model', (label) => {
+    expect(matchRule(field(label), profile)).toBeNull();
+    expect(matchRule(field(label, 'textarea'), profile)).toBeNull();
+  });
+
+  it.each([
+    ['LinkedIn Profile', 'links.linkedin'],
+    ['Email address', 'email'],
+    ['Mobile phone', 'phone'],
+  ])('still matches the short label "%s"', (label, path) => {
+    expect(matchRule(field(label), profile)?.path).toBe(path);
+  });
+
+  it.each(['Reference 1', 'Emergency contact', 'Professional references'])(
+    'does not fill applicant data into a field in the "%s" section',
+    (section) => {
+      expect(matchRule(field('Name', 'text', [], section), profile)).toBeNull();
+      expect(matchRule(field('Email', 'email', [], section), profile)).toBeNull();
+      expect(matchRule(field('Phone', 'tel', [], section), profile)).toBeNull();
+    },
+  );
+
+  it('fills a field in an applicant section', () => {
+    expect(matchRule(field('Email', 'email', [], 'Personal information'), profile)?.path).toBe('email');
+  });
+
+  it('reads sections from a legend and a heading on a scanned page', () => {
+    document.body.innerHTML = `
+      <form>
+        <h3>Personal information</h3>
+        <label for="n0">Name</label><input id="n0">
+        <label for="e0">Email</label><input id="e0" type="email">
+        <label for="p0">Phone</label><input id="p0" type="tel">
+        <fieldset>
+          <legend>Reference 1</legend>
+          <label for="n1">Name</label><input id="n1">
+          <label for="e1">Email</label><input id="e1" type="email">
+          <label for="p1">Phone</label><input id="p1" type="tel">
+        </fieldset>
+        <div><h3>Emergency contact</h3></div>
+        <div>
+          <label for="n2">Name</label><input id="n2">
+          <label for="e2">Email</label><input id="e2" type="email">
+          <label for="p2">Phone</label><input id="p2" type="tel">
+        </div>
+      </form>`;
+    const { fields } = scanFields(document, { checkGeometry: false });
+    expect(fields.map((f) => f.section)).toEqual([
+      'Personal information',
+      'Personal information',
+      'Personal information',
+      'Reference 1',
+      'Reference 1',
+      'Reference 1',
+      'Emergency contact',
+      'Emergency contact',
+      'Emergency contact',
+    ]);
+    expect(fields.map((f) => matchRule(f, profile)?.path ?? null)).toEqual([
+      'fullName',
+      'email',
+      'phone',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 
   it('does not fill a checkbox labelled like an email field', () => {

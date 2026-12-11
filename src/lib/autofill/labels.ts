@@ -143,3 +143,45 @@ export function resolveOptionLabel(el: Element): string {
   const text = labelForText(el) || wrappingLabelText(el) || ariaLabelText(el);
   return text || cleanLabel(el.getAttribute('value') ?? '');
 }
+
+const SECTION_HEADING_SELECTOR = 'h1, h2, h3, h4';
+const SECTION_GROUP_SELECTOR = 'fieldset, [role="group"][aria-labelledby], [role="radiogroup"][aria-labelledby]';
+
+function groupText(group: Element): string {
+  if (group instanceof HTMLFieldSetElement) {
+    const legend = group.querySelector(':scope > legend');
+    return legend ? cleanLabel(textWithoutControls(legend)) : '';
+  }
+  return labelledByText(group);
+}
+
+// Last h1 to h4 before el inside its form, or inside its document or shadow root when there is no form
+function precedingHeading(el: Element): Element | null {
+  const scope = el.closest('form') ?? treeOf(el);
+  const headings = Array.from(scope.querySelectorAll(SECTION_HEADING_SELECTOR));
+  let found: Element | null = null;
+  for (const heading of headings) {
+    if (heading.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) found = heading;
+    else break;
+  }
+  return found;
+}
+
+// Text of the section a field sits in: enclosing fieldset legends and labelled groups, and the nearest preceding heading, nearest first
+export function resolveSection(el: Element, label: string): string {
+  const candidates: Element[] = [];
+  for (let group = el.closest(SECTION_GROUP_SELECTOR); group; group = group.parentElement?.closest(SECTION_GROUP_SELECTOR) ?? null) {
+    candidates.push(group);
+  }
+  const heading = precedingHeading(el);
+  if (heading) {
+    // A heading inside a group is more specific than that group's own label
+    const enclosing = candidates.findIndex((group) => group.contains(heading));
+    candidates.splice(enclosing === -1 ? candidates.length : enclosing, 0, heading);
+  }
+  for (const candidate of candidates) {
+    const text = candidate === heading ? cleanLabel(candidate.textContent ?? '') : groupText(candidate);
+    if (text && text !== label) return text;
+  }
+  return '';
+}

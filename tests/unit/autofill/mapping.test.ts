@@ -17,7 +17,7 @@ const profile: Profile = {
 };
 
 function field(id: string, label: string, kind: FieldKind = 'text', options: string[] = []): ScannedField {
-  return { id, label, kind, options, required: false, maxLength: null, hasValue: false };
+  return { id, label, kind, options, required: false, maxLength: null, hasValue: false, section: '' };
 }
 
 function run(raw: unknown, fields: ScannedField[], p: Profile = profile) {
@@ -289,6 +289,26 @@ describe('buildMappingPrompt', () => {
     for (const needle of ['af-1', 'City', 'af-2', 'Gender', 'Male', 'address.city', 'fullName', 'skills', 'eeo.gender']) {
       expect(text).toContain(needle);
     }
+  });
+
+  it('sends each field in the compact shape, with section and options only when present', () => {
+    const fields = [
+      field('af-1', 'City'),
+      { ...field('af-2', 'Gender', 'select', ['Male', 'Female']), required: true, section: 'Voluntary Self-Identification' },
+    ];
+    const user = buildMappingPrompt(fields, profile)[1]?.content ?? '';
+    const sent = JSON.parse(user.split('Fields:\n')[1] ?? '');
+    expect(sent).toEqual([
+      { id: 'af-1', label: 'City', kind: 'text' },
+      {
+        id: 'af-2',
+        label: 'Gender',
+        kind: 'select',
+        section: 'Voluntary Self-Identification',
+        options: ['Male', 'Female'],
+        required: true,
+      },
+    ]);
   });
 
   it('keeps work and education out of the path index', () => {

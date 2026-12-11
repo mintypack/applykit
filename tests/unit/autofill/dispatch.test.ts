@@ -4,7 +4,7 @@ import { LlmError } from '../../../src/lib/llm/client';
 import type { FrameReport, MappingResult, PrepareResult, ScannedField } from '../../../src/lib/types';
 
 function field(id: string, label = id): ScannedField {
-  return { id, label, kind: 'text', options: [], required: false, maxLength: null, hasValue: false };
+  return { id, label, kind: 'text', options: [], required: false, maxLength: null, hasValue: false, section: '' };
 }
 
 function emptyReport(): FrameReport {

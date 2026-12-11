@@ -12,6 +12,9 @@ const CHOICE_KINDS: FieldKind[] = ['select', 'radio', 'combobox'];
 
 // Labels about someone or something other than the applicant
 const NOT_THE_APPLICANT = /\b(birth|citizenship|extension|alternate|alternative|secondary|country code|dial(ing)? code|type|cover letter|employers?|compan(y|ies)|references?|referr\w*|supervisors?|managers?|school|emergency|spouse|relative)\b/;
+// Sections that collect someone else's contact details
+const OTHER_PERSON_SECTION = /reference|emergency/i;
+const MAX_RULE_LABEL_WORDS = 6;
 
 // Ordered: the first matching rule wins, so specific rules come before general ones
 const RULES: Rule[] = [
@@ -28,7 +31,7 @@ const RULES: Rule[] = [
   { test: /^city( of residence)?$/, path: 'address.city' },
   { test: /^(state|province)( of residence)?$|state\s*[/,]\s*province|state or province/, path: 'address.state' },
   { test: /\b(postal|zip)( code)?\b|\bpostcode\b/, path: 'address.postalCode' },
-  { test: /^country( of residence)?$|^country$/, path: 'address.country' },
+  { test: /^country( of residence)?$/, path: 'address.country' },
   { test: /\b(resume|cv|curriculum vitae)\b/, path: 'resume', kinds: ['file'] },
 ];
 
@@ -105,7 +108,9 @@ function findOption(options: string[], value: string, pairStates: boolean): stri
 
 export function matchRule(field: ScannedField, profile: Profile): { value: FillValue; path: string } | null {
   const label = field.label.toLowerCase();
-  if (NOT_THE_APPLICANT.test(label)) return null;
+  // Questions and long labels go to the model, since a contact word in them rarely asks for the contact itself
+  if (label.includes('?') || label.split(/\s+/).length > MAX_RULE_LABEL_WORDS) return null;
+  if (NOT_THE_APPLICANT.test(label) || OTHER_PERSON_SECTION.test(field.section)) return null;
   const rule = RULES.find((r) => (r.kinds ?? TEXT_AND_CHOICE_KINDS).includes(field.kind) && r.test.test(label));
   if (!rule) return null;
   if (rule.path === 'resume') return { value: { kind: 'resume' }, path: rule.path };
