@@ -139,7 +139,7 @@ async function fillPicker(input: HTMLInputElement, picker: Element, wanted: stri
   input.focus();
   setNativeValue(input, wanted);
   fire(input, 'input');
-  // workday-notes.md: "Typing alone shows nothing. Enter in that input runs the search." A keydown with only key 'Enter' did not.
+  // Workday runs the search on a full Enter key press in this input (workday-notes.md)
   pressKey(input, 'Enter');
   const rows = await waitFor(() => {
     const shown = pickerRows(doc).filter((row) => !before.has(row));
