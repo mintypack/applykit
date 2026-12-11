@@ -40,13 +40,14 @@ const PROFILE: Profile = {
   skills: [],
 };
 
-// One job and one degree that the Workday captures can take: Sanford Medical Center is the only exact school result
+// One job and one degree that the Workday captures can take: Sanford Medical Center is the only exact school result,
+// and the Field of Study search picks Computer and Information Science by itself
 const WORKDAY_PROFILE: Profile = {
   ...PROFILE,
   address: { ...PROFILE.address, state: 'MI' },
   eeo: { ...PROFILE.eeo, gender: 'Female' },
   work: [{ company: 'Initech', title: 'Software Engineer', location: 'Remote', start: '2021-03', end: '2023-06', description: 'Built tools' }],
-  education: [{ school: 'Sanford Medical Center', degree: 'Bachelor of Science', field: '', start: '2016-09', end: '2020-05', gpa: '' }],
+  education: [{ school: 'Sanford Medical Center', degree: 'Bachelor of Science', field: 'Computer Science', start: '2016-09', end: '2020-05', gpa: '' }],
 };
 
 // Every click on the page and every form submit, as installCounters records them
@@ -481,6 +482,9 @@ test.describe('Workday', () => {
     // The leaf click commits the school, so its pill shows and its results close
     await expect(education.locator('[data-automation-id="formField-school"] [id^="pill-"]')).toHaveText('Sanford Medical Center');
     expect(filledLabels(report)).toContain('Education 1: School or University');
+    // Enter picked another field of study by itself; the pick stays and is left to check
+    await expect(education.locator('[data-automation-id="formField-fieldOfStudy"] [id^="pill-"]')).toHaveText('Computer and Information Science');
+    expect(report.toCheck).toContainEqual(expect.objectContaining({ label: 'Education 1: Field of Study', reason: 'Check the selection' }));
     expect(checkLabels(report).filter((label) => label === '')).toEqual([]);
     await page.close();
   });

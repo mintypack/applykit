@@ -133,20 +133,32 @@ function uniqueRow(rows: Element[], wanted: string): Element | null {
   return null;
 }
 
+// True when text equals the wanted text, exactly or ignoring case, as uniqueRow compares rows
+function sameText(text: string, wanted: string): boolean {
+  return normalize(text).toLowerCase() === normalize(wanted).toLowerCase();
+}
+
 async function fillPicker(input: HTMLInputElement, picker: Element, wanted: string): Promise<FillOutcome> {
   const doc = input.ownerDocument;
   const before = new Set(pickerRows(doc));
+  const pillsBefore = new Set(picker.querySelectorAll(PILL));
+  const newPill = (): Element | null => Array.from(picker.querySelectorAll(PILL)).find((pill) => !pillsBefore.has(pill)) ?? null;
   input.focus();
   setNativeValue(input, wanted);
   fire(input, 'input');
   // Workday runs the search on a full Enter key press in this input (workday-notes.md)
   pressKey(input, 'Enter');
-  const rows = await waitFor(() => {
-    const shown = pickerRows(doc).filter((row) => !before.has(row));
-    return shown.length > 0 ? shown : null;
+  const shown = await waitFor((): { pill: Element } | { rows: Element[] } | null => {
+    const pill = newPill();
+    if (pill) return { pill };
+    const rows = pickerRows(doc).filter((row) => !before.has(row));
+    return rows.length > 0 ? { rows } : null;
   }, ROWS_WAIT_MS);
 
-  const leaves = (rows ?? []).filter((row) => row.querySelector(LEAF) !== null);
+  // Enter can pick a single result itself with no list shown (workday-notes.md); that pill stays, and other text is left to check
+  if (shown && 'pill' in shown) return sameText(optionText(shown.pill), wanted) ? { ok: true } : CHECK_SELECTION;
+
+  const leaves = (shown?.rows ?? []).filter((row) => row.querySelector(LEAF) !== null);
   const leaf = uniqueRow(leaves, wanted)?.querySelector(LEAF) ?? null;
   if (!leaf) {
     pressKey(input, 'Escape');
@@ -156,7 +168,7 @@ async function fillPicker(input: HTMLInputElement, picker: Element, wanted: stri
   }
   // Workday commits a pick on a click inside the row's leaf node, not on the row (workday-notes.md)
   mouseSequence(leaf);
-  const pill = await waitFor(() => picker.querySelector(PILL), PILL_WAIT_MS);
+  const pill = await waitFor(newPill, PILL_WAIT_MS);
   if (pill) return { ok: true };
   // A pick that shows no pill may leave the results open, and their rows would be scanned as fields
   pressKey(input, 'Escape');

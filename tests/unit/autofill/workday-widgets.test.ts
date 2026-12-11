@@ -179,6 +179,30 @@ describe('Workday widgets', () => {
     expect(outcome).toEqual({ ok: true });
   });
 
+  it('a pick Enter makes itself with the wanted text is kept', async () => {
+    load('workday-experience-rows.html');
+    const { field, els } = fieldOf(scanWorkday(), 'Field of Study');
+    const keys: string[] = [];
+    els[0]?.addEventListener('keydown', (event) => keys.push((event as KeyboardEvent).key));
+    const outcome = await settle(fillWidget(field, els, { kind: 'text', text: 'computer and information science' }) ?? Promise.reject(new Error('not owned')));
+    expect(keys).toEqual(['Enter']);
+    expect(clicks).toHaveLength(0);
+    expect(el('[data-automation-id="formField-fieldOfStudy"] [id^="pill-"]').textContent).toBe('Computer and Information Science');
+    expect(outcome).toEqual({ ok: true });
+  });
+
+  it('a pick Enter makes itself with other text is kept and left to check', async () => {
+    load('workday-experience-rows.html');
+    const { field, els } = fieldOf(scanWorkday(), 'Field of Study');
+    const keys: string[] = [];
+    els[0]?.addEventListener('keydown', (event) => keys.push((event as KeyboardEvent).key));
+    const outcome = await settle(fillWidget(field, els, { kind: 'text', text: 'Computer Science' }) ?? Promise.reject(new Error('not owned')));
+    expect(keys).toEqual(['Enter']);
+    expect(clicks).toHaveLength(0);
+    expect(el('[data-automation-id="formField-fieldOfStudy"] [id^="pill-"]').textContent).toBe('Computer and Information Science');
+    expect(outcome).toEqual({ ok: false, reason: 'Check the selection' });
+  });
+
   it('picker with no match clears and reports', async () => {
     load('workday-experience-rows.html');
     const { field, els } = fieldOf(scanWorkday(), 'School or University');
@@ -335,6 +359,19 @@ describe('emulateWorkday', () => {
       'Sanford Medical Center, press delete to clear value.',
     );
     expect(document.querySelector('[data-automation-id="promptLeafNode"]')).toBeNull();
+  });
+
+  it('a Field of Study search commits its one result with no list', () => {
+    load('workday-experience-rows.html');
+    const search = el<HTMLInputElement>('[data-automation-id="formField-fieldOfStudy"] input');
+    search.focus();
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+    expect(document.querySelectorAll('[role="option"][data-automation-id="menuItem"]')).toHaveLength(0);
+    expect(el('[data-automation-id="formField-fieldOfStudy"] [id^="pill-"]').getAttribute('aria-label')).toBe(
+      'Computer and Information Science, press delete to clear value.',
+    );
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+    expect(document.querySelectorAll('[data-automation-id="formField-fieldOfStudy"] [id^="pill-"]')).toHaveLength(1);
   });
 
   it('an Add inserts the captured empty row only while the section has none', () => {

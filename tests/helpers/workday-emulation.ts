@@ -12,6 +12,7 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
   const ROW_SECTIONS = ['Work-Experience-section', 'Education-section'];
   const RESULTS_SELECTOR = '[data-automation-id="responsiveMonikerPrompt"]';
   const PICKER_SELECTOR = '[data-uxi-widget-type="multiselect"]';
+  const FIELD_OF_STUDY_PICK = 'Computer and Information Science';
 
   function parse(name: string): Document | null {
     const html = captures[name];
@@ -128,8 +129,15 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
 
       // "Typing alone shows nothing. Enter in that input runs the search." The captured results show whatever was typed.
       // "A synthetic keydown with only key 'Enter' did not run the search": only keyCode 13 on the focused input does.
-      const inSchool = target instanceof HTMLInputElement && fieldKey(target) === 'formField-school' && doc.activeElement === target;
-      if (event.keyCode !== 13 || !inSchool || !schoolResults) return;
+      const search = target instanceof HTMLInputElement && doc.activeElement === target ? fieldKey(target) : null;
+      if (event.keyCode !== 13 || !search) return;
+      // Task 12b live check: the Field of Study search "Computer Science" had one result, which Enter committed as a pill with no list shown.
+      // Here every Field of Study search does that, unless the picker already shows a pill.
+      if (search === 'formField-fieldOfStudy') {
+        if (!target.closest(PICKER_SELECTOR)?.querySelector('[id^="pill-"]')) commitPill(target, FIELD_OF_STUDY_PICK);
+        return;
+      }
+      if (search !== 'formField-school' || !schoolResults) return;
       if (Array.from(doc.querySelectorAll(RESULTS_SELECTOR)).some(isResults)) return;
       doc.body.append(doc.importNode(schoolResults, true));
     },
