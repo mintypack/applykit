@@ -1,0 +1,178 @@
+import type { FieldKind, FillValue } from '../types';
+import { resolveOptionLabel } from './labels';
+
+export type FillOutcome = { ok: true } | { ok: false; reason: string };
+
+const OPTION_WAIT_MS = 1500;
+const OPTION_POLL_MS = 25;
+const OPTION_NOT_FOUND: FillOutcome = { ok: false, reason: 'Option not found in list' };
+const NO_RESUME: FillOutcome = { ok: false, reason: 'No resume selected' };
+const WRONG_VALUE: FillOutcome = { ok: false, reason: 'Value does not fit this field' };
+
+function normalize(text: string | null): string {
+  return (text ?? '').replace(/\s+/g, ' ').trim();
+}
+
+// Exact match first, then case-insensitive; never a partial match
+function pickMatch<Item>(items: Item[], wanted: string, textOf: (item: Item) => string): Item | null {
+  const target = normalize(wanted);
+  const exact = items.find((item) => normalize(textOf(item)) === target);
+  if (exact !== undefined) return exact;
+  const lower = target.toLowerCase();
+  return items.find((item) => normalize(textOf(item)).toLowerCase() === lower) ?? null;
+}
+
+function choiceText(value: FillValue): string | null {
+  if (value.kind === 'option') return value.option;
+  if (value.kind === 'text') return value.text;
+  return null;
+}
+
+function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
+  const proto =
+    el instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : el instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  if (setter) setter.call(el, value);
+  else el.value = value;
+}
+
+function fire(el: Element, type: string): void {
+  el.dispatchEvent(new Event(type, { bubbles: true }));
+}
+
+function mouseSequence(el: Element): void {
+  for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
+    const init = { bubbles: true, cancelable: true, composed: true, view: window };
+    const event = type === 'pointerdown' && typeof PointerEvent !== 'undefined' ? new PointerEvent(type, init) : new MouseEvent(type, init);
+    el.dispatchEvent(event);
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function fillTextLike(el: HTMLInputElement | HTMLTextAreaElement, text: string): FillOutcome {
+  setNativeValue(el, text);
+  fire(el, 'input');
+  fire(el, 'change');
+  fire(el, 'blur');
+  return { ok: true };
+}
+
+function fillSelect(el: HTMLSelectElement, wanted: string): FillOutcome {
+  const options = Array.from(el.options);
+  const option = pickMatch(options, wanted, (o) => o.textContent ?? '') ?? pickMatch(options, wanted, (o) => o.value);
+  if (!option) return OPTION_NOT_FOUND;
+  setNativeValue(el, option.value);
+  fire(el, 'input');
+  fire(el, 'change');
+  return { ok: true };
+}
+
+function fillRadio(members: Element[], wanted: string): FillOutcome {
+  const radios = members.filter((m): m is HTMLInputElement => m instanceof HTMLInputElement);
+  const match = pickMatch(radios, wanted, resolveOptionLabel);
+  if (!match) return OPTION_NOT_FOUND;
+  if (!match.checked) match.click();
+  return { ok: true };
+}
+
+function fillCheckboxes(members: Element[], wanted: string[]): FillOutcome {
+  const boxes = members.filter((m): m is HTMLInputElement => m instanceof HTMLInputElement);
+  const chosen = new Set<HTMLInputElement>();
+  for (const label of wanted) {
+    const match = pickMatch(boxes, label, resolveOptionLabel);
+    if (!match) return OPTION_NOT_FOUND;
+    chosen.add(match);
+  }
+  for (const box of boxes) {
+    if (box.checked !== chosen.has(box)) box.click();
+  }
+  return { ok: true };
+}
+
+function fillFile(el: HTMLInputElement, file: File | undefined): FillOutcome {
+  if (!file) return NO_RESUME;
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  el.files = transfer.files;
+  fire(el, 'input');
+  fire(el, 'change');
+  return { ok: true };
+}
+
+function visibleOptions(scope: ParentNode): Element[] {
+  return Array.from(scope.querySelectorAll('[role="option"]'));
+}
+
+function listboxOf(el: Element): Element | null {
+  const id = el.getAttribute('aria-controls') ?? el.getAttribute('aria-owns');
+  if (!id) return null;
+  return el.ownerDocument.getElementById(id) ?? (el.getRootNode() as Document | ShadowRoot).querySelector(`[id="${id.replace(/["\\]/g, '\\$&')}"]`);
+}
+
+// Options inside the field's listbox, or options that appeared after the dropdown was opened
+function candidateOptions(el: Element, before: Set<Element>): Element[] {
+  const listbox = listboxOf(el);
+  const inListbox = listbox ? visibleOptions(listbox) : [];
+  if (inListbox.length > 0) return inListbox;
+  return visibleOptions(el.ownerDocument).filter((option) => !before.has(option));
+}
+
+async function fillCombobox(el: Element, wanted: string): Promise<FillOutcome> {
+  const before = new Set(visibleOptions(el.ownerDocument));
+  mouseSequence(el);
+  if (el instanceof HTMLInputElement) {
+    setNativeValue(el, wanted);
+    fire(el, 'input');
+  }
+  const deadline = Date.now() + OPTION_WAIT_MS;
+  for (;;) {
+    const match = pickMatch(candidateOptions(el, before), wanted, (option) => option.textContent ?? '');
+    if (match) {
+      mouseSequence(match);
+      return { ok: true };
+    }
+    if (Date.now() >= deadline) break;
+    await sleep(OPTION_POLL_MS);
+  }
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  return OPTION_NOT_FOUND;
+}
+
+// Types a value into a field's own elements; only those elements and role=option items of its listbox are ever clicked
+export async function fillElement(els: Element[], kind: FieldKind, value: FillValue, resumeFile?: File): Promise<FillOutcome> {
+  const first = els[0];
+  if (!first) return { ok: false, reason: 'Field not found on page' };
+  if (value.kind === 'check') return WRONG_VALUE;
+
+  switch (kind) {
+    case 'file':
+      if (value.kind !== 'resume') return WRONG_VALUE;
+      return first instanceof HTMLInputElement ? fillFile(first, resumeFile) : WRONG_VALUE;
+    case 'radio': {
+      const wanted = choiceText(value);
+      return wanted === null ? WRONG_VALUE : fillRadio(els, wanted);
+    }
+    case 'checkbox':
+    case 'checkboxGroup':
+      if (value.kind === 'options') return fillCheckboxes(els, value.options);
+      return value.kind === 'option' ? fillCheckboxes(els, [value.option]) : WRONG_VALUE;
+    case 'select': {
+      const wanted = choiceText(value);
+      return wanted === null || !(first instanceof HTMLSelectElement) ? WRONG_VALUE : fillSelect(first, wanted);
+    }
+    case 'combobox': {
+      const wanted = choiceText(value);
+      return wanted === null ? WRONG_VALUE : fillCombobox(first, wanted);
+    }
+    default:
+      if (value.kind !== 'text') return WRONG_VALUE;
+      return first instanceof HTMLInputElement || first instanceof HTMLTextAreaElement ? fillTextLike(first, value.text) : WRONG_VALUE;
+  }
+}

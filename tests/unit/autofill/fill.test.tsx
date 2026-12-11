@@ -1,0 +1,138 @@
+import { act, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fillElement } from '../../../src/lib/autofill/fill';
+
+function el<T extends Element>(selector: string): T {
+  const found = document.querySelector<T>(selector);
+  if (!found) throw new Error(`missing ${selector}`);
+  return found;
+}
+
+beforeEach(() => {
+  document.body.innerHTML = '';
+});
+
+describe('fillElement', () => {
+  it('updates a React controlled input', async () => {
+    function Controlled() {
+      const [text, setText] = useState('');
+      return (
+        <>
+          <input aria-label="name" value={text} onChange={(e) => setText(e.target.value)} />
+          <output data-testid="state">{text}</output>
+        </>
+      );
+    }
+    render(<Controlled />);
+    const input = screen.getByLabelText('name');
+    await act(async () => {
+      expect(await fillElement([input], 'text', { kind: 'text', text: 'Ada' })).toEqual({ ok: true });
+    });
+    expect(screen.getByTestId('state').textContent).toBe('Ada');
+  });
+
+  it('selects a native option by text', async () => {
+    document.body.innerHTML = '<select><option value="">Select</option><option value="b">Job board</option></select>';
+    const select = el<HTMLSelectElement>('select');
+    const onChange = vi.fn();
+    select.addEventListener('change', onChange);
+    expect(await fillElement([select], 'select', { kind: 'option', option: 'job board' })).toEqual({ ok: true });
+    expect(select.value).toBe('b');
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  it('selects a native option from text by value', async () => {
+    document.body.innerHTML = '<select><option value="b">Job board</option><option value="f">Friend</option></select>';
+    const select = el<HTMLSelectElement>('select');
+    expect(await fillElement([select], 'select', { kind: 'text', text: 'f' })).toEqual({ ok: true });
+    expect(select.value).toBe('f');
+  });
+
+  it('rejects text that matches no native option', async () => {
+    document.body.innerHTML = '<select><option value="b">Woman</option></select>';
+    const result = await fillElement([el('select')], 'select', { kind: 'text', text: 'Man' });
+    expect(result).toEqual({ ok: false, reason: 'Option not found in list' });
+  });
+
+  it('clicks the radio whose label matches', async () => {
+    document.body.innerHTML =
+      '<label><input type="radio" name="a" value="y" /> Yes</label><label><input type="radio" name="a" value="n" /> No</label>';
+    const radios = Array.from(document.querySelectorAll('input'));
+    expect(await fillElement(radios, 'radio', { kind: 'option', option: 'No' })).toEqual({ ok: true });
+    expect(radios.map((r) => r.checked)).toEqual([false, true]);
+  });
+
+  it('brings a checkbox group to the requested state', async () => {
+    document.body.innerHTML =
+      '<label><input type="checkbox" name="c" checked /> Alpha</label><label><input type="checkbox" name="c" /> Beta</label>';
+    const boxes = Array.from(document.querySelectorAll('input'));
+    expect(await fillElement(boxes, 'checkboxGroup', { kind: 'options', options: ['Beta'] })).toEqual({ ok: true });
+    expect(boxes.map((b) => b.checked)).toEqual([false, true]);
+  });
+
+  it('never fills a check value', async () => {
+    document.body.innerHTML = '<input type="checkbox" />';
+    const box = el<HTMLInputElement>('input');
+    const result = await fillElement([box], 'checkbox', { kind: 'check', checked: true });
+    expect(result.ok).toBe(false);
+    expect(box.checked).toBe(false);
+  });
+
+  it('attaches the resume to a file input', async () => {
+    document.body.innerHTML = '<input type="file" />';
+    const input = el<HTMLInputElement>('input');
+    const file = new File(['%PDF'], 'cv.pdf', { type: 'application/pdf' });
+    expect(await fillElement([input], 'file', { kind: 'resume' }, file)).toEqual({ ok: true });
+    expect(input.files?.length).toBe(1);
+    expect(input.files?.[0]?.name).toBe('cv.pdf');
+  });
+
+  it('picks an option from the aria-controls listbox after a mousedown opens it', async () => {
+    document.body.innerHTML = `
+      <div id="cb" role="combobox" aria-controls="lb" tabindex="0">Choose</div>
+      <ul id="lb" role="listbox" hidden><li role="option">Canada</li><li role="option">Mexico</li></ul>`;
+    const combobox = el('#cb');
+    const listbox = el('#lb');
+    combobox.addEventListener('mousedown', () => listbox.removeAttribute('hidden'));
+    const picked = vi.fn();
+    listbox.querySelectorAll('li')[1]?.addEventListener('click', picked);
+    expect(await fillElement([combobox], 'combobox', { kind: 'option', option: 'Mexico' })).toEqual({ ok: true });
+    expect(picked).toHaveBeenCalledOnce();
+  });
+
+  it('types the filter text into an input combobox and clicks the new option', async () => {
+    document.body.innerHTML = '<input id="cb" role="combobox" />';
+    const input = el<HTMLInputElement>('#cb');
+    input.addEventListener('input', () => {
+      const menu = document.createElement('div');
+      menu.innerHTML = '<div role="option">Austin</div>';
+      document.body.append(menu);
+    });
+    const picked = vi.fn();
+    document.body.addEventListener('click', (e) => {
+      if ((e.target as Element).getAttribute('role') === 'option') picked();
+    });
+    expect(await fillElement([input], 'combobox', { kind: 'text', text: 'Austin' })).toEqual({ ok: true });
+    expect(input.value).toBe('Austin');
+    expect(picked).toHaveBeenCalledOnce();
+  });
+
+  it('never clicks submit or plain buttons when no option matches', async () => {
+    document.body.innerHTML = `
+      <form id="f">
+        <div id="cb" role="combobox" aria-controls="lb" tabindex="0">Choose</div>
+        <ul id="lb" role="listbox"><li role="option">Canada</li></ul>
+        <button id="next" type="button">Mexico</button>
+        <button type="submit">Submit Application</button>
+      </form>`;
+    const onSubmit = vi.fn();
+    const onButton = vi.fn();
+    el('#f').addEventListener('submit', onSubmit);
+    document.querySelectorAll('button').forEach((b) => b.addEventListener('click', onButton));
+    const result = await fillElement([el('#cb')], 'combobox', { kind: 'option', option: 'Mexico' });
+    expect(result).toEqual({ ok: false, reason: 'Option not found in list' });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onButton).not.toHaveBeenCalled();
+  });
+});

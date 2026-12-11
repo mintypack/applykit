@@ -1,0 +1,118 @@
+import type { FilledField, FillValue, FrameReport, MappingResult, PrepareResult, Profile, ResumePdfWire, ScannedField } from '../types';
+import { fillElement } from './fill';
+import { matchRule } from './rules';
+import { scanFields, type ScanOptions, type ScanResult } from './scan';
+
+export interface PrepareInput {
+  profile: Profile;
+  resumeId: string | null;
+  getResume: (id: string) => Promise<ResumePdfWire | null>;
+  scanOptions?: Partial<ScanOptions>;
+}
+
+const CAPTCHA_SRC = /recaptcha|hcaptcha|challenges\.cloudflare\.com/;
+const ACCENT = 'oklch(0.76 0.08 185)';
+const HIGHLIGHT_MS = 2000;
+const CHECK_VALUE_REASON = 'Tick this box yourself';
+
+let scan: ScanResult | null = null;
+
+function emptyReport(): FrameReport {
+  return { filled: [], toCheck: [], questions: [] };
+}
+
+function resumeToFile(pdf: ResumePdfWire): File {
+  const binary = atob(pdf.base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new File([bytes], pdf.name, { type: pdf.type });
+}
+
+// Fills one field and records the outcome in the report
+async function fillAndRecord(
+  field: ScannedField,
+  value: FillValue,
+  source: FilledField['source'],
+  report: FrameReport,
+  resumeFile?: File,
+): Promise<boolean> {
+  if (value.kind === 'check') {
+    report.toCheck.push({ id: field.id, label: field.label, reason: CHECK_VALUE_REASON });
+    return false;
+  }
+  const els = scan?.elements.get(field.id) ?? [];
+  const outcome = await fillElement(els, field.kind, value, resumeFile);
+  if (!outcome.ok) {
+    report.toCheck.push({ id: field.id, label: field.label, reason: outcome.reason });
+    return false;
+  }
+  report.filled.push({ id: field.id, label: field.label, source });
+  return true;
+}
+
+export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> {
+  scan = scanFields(document, input.scanOptions);
+  const report = emptyReport();
+  const pending: ScannedField[] = [];
+  let resumeFile: Promise<File | undefined> | null = null;
+
+  for (const field of scan.fields) {
+    if (field.hasValue) continue;
+    const match = matchRule(field, input.profile);
+    if (!match) {
+      pending.push(field);
+      continue;
+    }
+    if (match.value.kind === 'resume') {
+      const { resumeId, getResume } = input;
+      resumeFile ??= resumeId === null ? Promise.resolve(undefined) : getResume(resumeId).then((pdf) => (pdf ? resumeToFile(pdf) : undefined));
+      const file = await resumeFile;
+      if (!file) {
+        report.toCheck.push({ id: field.id, label: field.label, reason: 'No resume selected' });
+        continue;
+      }
+      await fillAndRecord(field, match.value, 'rule', report, file);
+      continue;
+    }
+    await fillAndRecord(field, match.value, 'rule', report);
+  }
+
+  for (const frame of Array.from(document.querySelectorAll('iframe'))) {
+    if (CAPTCHA_SRC.test(frame.getAttribute('src') ?? '')) {
+      report.toCheck.push({ id: '', label: 'Captcha', reason: 'Solve this one yourself' });
+    }
+  }
+  return { report, pending };
+}
+
+export async function applyMapping(results: MappingResult[]): Promise<FrameReport> {
+  const report = emptyReport();
+  if (!scan) return report;
+  const fieldsById = new Map(scan.fields.map((field) => [field.id, field]));
+
+  for (const result of results) {
+    const field = fieldsById.get(result.id);
+    if (!field) continue;
+    if (result.outcome === 'question') {
+      report.questions.push({ id: field.id, label: field.label, maxLength: field.maxLength });
+    } else if (result.outcome === 'check') {
+      report.toCheck.push({ id: field.id, label: field.label, reason: result.reason });
+    } else {
+      const filled = await fillAndRecord(field, result.value, 'llm', report);
+      if (filled && result.review) report.toCheck.push({ id: field.id, label: field.label, reason: result.review });
+    }
+  }
+  return report;
+}
+
+// Scrolls a scanned field into view and outlines it briefly
+export function showField(id: string): void {
+  const el = scan?.elements.get(id)?.[0];
+  if (!(el instanceof HTMLElement)) return;
+  el.scrollIntoView({ block: 'center' });
+  const previous = el.style.outline;
+  el.style.outline = `2px solid ${ACCENT}`;
+  setTimeout(() => {
+    el.style.outline = previous;
+  }, HIGHLIGHT_MS);
+}

@@ -1,0 +1,130 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyMapping, prepareFrame } from '../../../src/lib/autofill/frame';
+import { scanFields } from '../../../src/lib/autofill/scan';
+import { EMPTY_PROFILE } from '../../../src/lib/storage/profile';
+import type { Profile, ResumePdfWire } from '../../../src/lib/types';
+
+const profile: Profile = {
+  ...EMPTY_PROFILE,
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  email: 'ada@example.com',
+  phone: '555-0100',
+  links: { linkedin: 'https://linkedin.com/in/ada', github: '', portfolio: '' },
+};
+const scanOptions = { checkGeometry: false };
+const pdf: ResumePdfWire = { name: 'cv.pdf', type: 'application/pdf', base64: btoa('%PDF') };
+
+function loadFixture(): void {
+  document.documentElement.innerHTML = readFileSync(resolve(__dirname, '../../fixtures/forms/custom.html'), 'utf8');
+  // happy-dom does not parse declarative shadow roots
+  document.querySelectorAll('template[shadowrootmode]').forEach((template) => {
+    const host = template.parentElement;
+    if (!host || host.shadowRoot) return;
+    host.attachShadow({ mode: 'open' }).append((template as HTMLTemplateElement).content.cloneNode(true));
+  });
+}
+
+function input(name: string): HTMLInputElement {
+  const found = document.querySelector<HTMLInputElement>(`[name="${name}"]`);
+  if (!found) throw new Error(`missing ${name}`);
+  return found;
+}
+
+beforeEach(loadFixture);
+
+describe('prepareFrame', () => {
+  it('skips fields that already have a value', async () => {
+    const { report, pending } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+    expect(report.filled.map((f) => f.label)).not.toContain('City');
+    expect(pending.map((f) => f.label)).not.toContain('City');
+    expect(input('city').value).toBe('Austin');
+  });
+
+  it('fills rule fields and returns the rest as pending', async () => {
+    const { report, pending } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+    expect(input('first_name').value).toBe('Ada');
+    expect(input('email').value).toBe('ada@example.com');
+    expect(report.filled.every((f) => f.source === 'rule')).toBe(true);
+    expect(report.filled.map((f) => f.label)).toEqual(expect.arrayContaining(['First Name', 'Email address', 'Mobile phone']));
+    expect(pending.map((f) => f.label)).toContain('Describe a project you are proud of');
+  });
+
+  it('reports No resume selected when no resume id is given', async () => {
+    const getResume = vi.fn(async () => pdf);
+    const { report } = await prepareFrame({ profile, resumeId: null, getResume, scanOptions });
+    expect(report.toCheck).toContainEqual(expect.objectContaining({ label: 'Resume/CV', reason: 'No resume selected' }));
+    expect(getResume).not.toHaveBeenCalled();
+  });
+
+  it('reports No resume selected when the stored pdf is missing', async () => {
+    const { report } = await prepareFrame({ profile, resumeId: 'r1', getResume: async () => null, scanOptions });
+    expect(report.toCheck).toContainEqual(expect.objectContaining({ reason: 'No resume selected' }));
+  });
+
+  it('attaches the resume when one is stored', async () => {
+    const { report } = await prepareFrame({ profile, resumeId: 'r1', getResume: async () => pdf, scanOptions });
+    expect(report.filled.map((f) => f.label)).toContain('Resume/CV');
+    expect(input('resume').files?.[0]?.name).toBe('cv.pdf');
+  });
+
+  it('does not call getResume when there is no resume field', async () => {
+    document.querySelector('#resume')?.remove();
+    const getResume = vi.fn(async () => pdf);
+    await prepareFrame({ profile, resumeId: 'r1', getResume, scanOptions });
+    expect(getResume).not.toHaveBeenCalled();
+  });
+
+  it('lists captcha iframes under to check', async () => {
+    // The src is faked on the instance because happy-dom logs an error when it is asked to load an iframe page
+    const frame = document.createElement('iframe');
+    vi.spyOn(frame, 'getAttribute').mockReturnValue('https://www.google.com/recaptcha/api2/anchor');
+    document.body.append(frame);
+    const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+    expect(report.toCheck).toContainEqual({ id: '', label: 'Captcha', reason: 'Solve this one yourself' });
+  });
+});
+
+describe('applyMapping', () => {
+  async function prepared() {
+    return prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+  }
+  function idOf(label: string): string {
+    const found = scanFields(document, scanOptions).fields.find((f) => f.label === label);
+    if (!found) throw new Error(`missing ${label}`);
+    return found.id;
+  }
+
+  it('fills llm results and lists review notes', async () => {
+    await prepared();
+    const id = idOf('How did you hear about us?');
+    const report = await applyMapping([
+      { id, outcome: 'fill', value: { kind: 'option', option: 'Friend' }, path: 'x', review: 'Model chose "Friend"' },
+    ]);
+    expect(document.querySelector<HTMLSelectElement>('#source')?.value).toBe('friend');
+    expect(report.filled).toEqual([{ id, label: 'How did you hear about us?', source: 'llm' }]);
+    expect(report.toCheck).toEqual([{ id, label: 'How did you hear about us?', reason: 'Model chose "Friend"' }]);
+  });
+
+  it('puts question results into questions with the max length', async () => {
+    await prepared();
+    const id = idOf('Describe a project you are proud of');
+    const report = await applyMapping([{ id, outcome: 'question' }]);
+    expect(report.questions).toEqual([{ id, label: 'Describe a project you are proud of', maxLength: 1000 }]);
+  });
+
+  it('puts check results into to check', async () => {
+    await prepared();
+    const id = idOf('How did you hear about us?');
+    const report = await applyMapping([{ id, outcome: 'check', reason: 'No profile data' }]);
+    expect(report.toCheck).toEqual([{ id, label: 'How did you hear about us?', reason: 'No profile data' }]);
+  });
+
+  it('ignores ids that were not scanned', async () => {
+    await prepared();
+    const report = await applyMapping([{ id: 'af-nope', outcome: 'check', reason: 'x' }]);
+    expect(report).toEqual({ filled: [], toCheck: [], questions: [] });
+  });
+});
