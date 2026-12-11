@@ -1,13 +1,10 @@
 import { useState } from 'react';
+import { ApplyTab } from '@/ui/ApplyTab';
 import { ProfileTab } from '@/ui/ProfileTab';
 import { SettingsTab } from '@/ui/SettingsTab';
 
-function Apply() {
-  return <p className="placeholder">Open an application page to autofill it.</p>;
-}
-
 const TABS = [
-  { id: 'apply', label: 'Apply', Component: Apply },
+  { id: 'apply', label: 'Apply', Component: ApplyTab },
   { id: 'profile', label: 'Profile', Component: ProfileTab },
   { id: 'settings', label: 'Settings', Component: SettingsTab },
 ] as const;

@@ -222,3 +222,62 @@ textarea:focus-visible,
 .confirm p {
   margin: 0 0 8px;
 }
+
+.tally {
+  display: flex;
+  gap: 14px;
+  margin: 0;
+}
+
+.tally b {
+  font-weight: 600;
+}
+
+.tally .ok {
+  color: var(--ok);
+}
+
+.tally .warn {
+  color: var(--warn);
+}
+
+.tally .quiet {
+  color: var(--muted);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.list li > div {
+  font: 400 13px/1.4 var(--serif);
+}
+
+.list small {
+  display: block;
+  color: var(--muted);
+  font: 400 11.5px/1.4 var(--sans);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.page .card-title {
+  overflow-wrap: anywhere;
+}
