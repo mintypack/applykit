@@ -1,6 +1,7 @@
 import { listen, send } from '../lib/messaging';
 import { extractPostingText } from '../lib/page/posting';
 import { applyMapping, prepareFrame, showField } from '../lib/autofill/frame';
+import { insertIntoField } from '../lib/autofill/insert';
 
 const MIN_FRAME_SIZE = 50;
 
@@ -30,6 +31,7 @@ export default defineContentScript({
       },
       'frame:apply': ({ results }) => applyMapping(results, learnAnswer),
       'page:text': async () => extractPostingText(document),
+      'frame:insert': ({ id, text }) => insertIntoField(id, text),
       'frame:show': async ({ id }) => {
         showField(id);
         return null;

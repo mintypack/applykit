@@ -4,7 +4,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { browser, type Browser } from 'wxt/browser';
 import background from '../../../src/entrypoints/background';
 import { keepAlive } from '../../../src/lib/keepAlive';
-import { testConnection } from '../../../src/lib/llm/client';
+import { chatText, LlmError, testConnection } from '../../../src/lib/llm/client';
 import { importProfileFromTex } from '../../../src/lib/profile/importTex';
 import type { AutofillReport, PrepareResult } from '../../../src/lib/types';
 
@@ -12,6 +12,7 @@ vi.mock('../../../src/lib/keepAlive', () => ({ keepAlive: vi.fn((work: Promise<u
 vi.mock('../../../src/lib/llm/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/lib/llm/client')>()),
   testConnection: vi.fn(),
+  chatText: vi.fn(),
 }));
 vi.mock('../../../src/lib/profile/importTex', () => ({ importProfileFromTex: vi.fn() }));
 
@@ -493,5 +494,101 @@ describe('posting capture', () => {
     await fakeBrowser.tabs.onRemoved.trigger(9, {} as Parameters<Parameters<typeof browser.tabs.onRemoved.addListener>[0]>[1]);
     await vi.waitFor(async () => expect(await storedPosting(9)).toBeUndefined());
     expect((await browser.storage.session.get('postingLocked:9'))['postingLocked:9']).toBeUndefined();
+  });
+});
+
+describe('drafts', () => {
+  const URL_FORM = 'https://jobs.example.com/apply';
+
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+    vi.mocked(keepAlive).mockClear();
+    vi.mocked(chatText).mockReset();
+  });
+
+  const request = (tabId: number) => ({ type: 'draft:make', tabId, question: 'Why us?', maxLength: null, note: null });
+
+  it('draft runs inside keepAlive', async () => {
+    const answer = Promise.resolve('Because I built billing in 2022.');
+    vi.mocked(chatText).mockReturnValue(answer);
+    const listener = startBackground(async () => null);
+    const reply = await call(listener, request(5));
+    expect(reply).toEqual({ ok: true, text: 'Because I built billing in 2022.', unverified: ['2022'] });
+    expect(vi.mocked(keepAlive).mock.calls.map(([work]) => work)).toEqual([answer]);
+  });
+
+  it('the draft prompt gets the posting, the master, and every note', async () => {
+    await browser.storage.session.set({ 'posting:5': { url: URL_FORM, title: 'Backend Engineer', text: 'Work on payments.', at: 1 } });
+    await browser.storage.local.set({
+      master: { text: 'Built billing.', updatedAt: 1 },
+      memory: {
+        notes: [
+          { id: 'a', text: 'Manual note', source: 'manual', at: 1 },
+          { id: 'b', text: 'Learned note', source: 'learned', at: 2 },
+        ],
+        answers: [],
+      },
+    });
+    vi.mocked(chatText).mockResolvedValue('Fine.');
+    const listener = startBackground(async () => null);
+    await call(listener, request(5));
+    const messages = vi.mocked(chatText).mock.calls[0]?.[2] ?? [];
+    expect(messages[0]?.content).toContain('Manual note');
+    expect(messages[0]?.content).toContain('Learned note');
+    expect(messages[1]?.content).toContain('Work on payments.');
+    expect(messages[1]?.content).toContain('Built billing.');
+  });
+
+  it('a model failure replies with the message and hint', async () => {
+    vi.mocked(chatText).mockRejectedValue(new LlmError('Could not reach the model', { hint: 'Check Ollama' }));
+    const listener = startBackground(async () => null);
+    expect(await call(listener, request(5))).toEqual({ ok: false, message: 'Could not reach the model', hint: 'Check Ollama' });
+  });
+
+  it('draft messages are refused from a page', async () => {
+    const listener = startBackground(async () => null);
+    const page = { id: browser.runtime.id, url: URL_FORM, tab: { id: 5 } };
+    expect(await call(listener, request(5), page)).toEqual({ __error: 'Not allowed from a page' });
+    expect(chatText).not.toHaveBeenCalled();
+  });
+
+  it('insert logs the answer', async () => {
+    const tab = await browser.tabs.create({ url: URL_FORM });
+    const sent: unknown[] = [];
+    const listener = startBackground(async (_tabId, message) => {
+      sent.push(message);
+      return { ok: true };
+    });
+    const reply = await call(listener, {
+      type: 'draft:insert',
+      tabId: tab.id,
+      frameId: 2,
+      id: 'af-3',
+      question: 'Why us?',
+      text: 'Because payments.',
+      draft: 'Because payments.',
+    });
+    expect(reply).toEqual({ ok: true });
+    expect(sent).toEqual([{ type: 'frame:insert', id: 'af-3', text: 'Because payments.' }]);
+    const log = (await browser.storage.local.get('answerLog')).answerLog as { question: string; answer: string; url: string }[];
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ question: 'Why us?', answer: 'Because payments.', url: URL_FORM });
+  });
+
+  it('a failed insert replies with the reason and logs nothing', async () => {
+    const tab = await browser.tabs.create({ url: URL_FORM });
+    const listener = startBackground(async () => ({ ok: false, reason: 'Field not found, run autofill again' }));
+    const reply = await call(listener, {
+      type: 'draft:insert',
+      tabId: tab.id,
+      frameId: 0,
+      id: 'af-9',
+      question: 'Why us?',
+      text: 'x',
+      draft: 'x',
+    });
+    expect(reply).toEqual({ ok: false, message: 'Field not found, run autofill again' });
+    expect((await browser.storage.local.get('answerLog')).answerLog).toBeUndefined();
   });
 });

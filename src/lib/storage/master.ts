@@ -15,3 +15,6 @@ export async function getMaster(): Promise<Master> {
 export async function saveMaster(text: string): Promise<void> {
   await browser.storage.local.set({ [KEY]: { text, updatedAt: Date.now() } });
 }
+
+// Characters of the master a draft reads
+export const DRAFT_LIMIT = 12000;

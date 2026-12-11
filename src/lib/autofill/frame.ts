@@ -179,6 +179,11 @@ export async function applyMapping(results: MappingResult[], onLearn: OnLearn): 
   return report;
 }
 
+// The elements of a field from the last run, or an empty list when the id is unknown
+export function fieldElements(id: string): Element[] {
+  return scan?.elements.get(id) ?? [];
+}
+
 // Scrolls a scanned field into view and outlines it briefly
 export function showField(id: string): void {
   const el = scan?.elements.get(id)?.[0];

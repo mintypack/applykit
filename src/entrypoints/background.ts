@@ -1,6 +1,8 @@
 import { importProfileFromTex } from '@/lib/profile/importTex';
 import { listen, sendToFrame } from '@/lib/messaging';
 import { LlmError, testConnection } from '@/lib/llm/client';
+import { makeDraft } from '@/lib/answers/draft';
+import { appendAnswerLog } from '@/lib/storage/answerLog';
 import { mapWithLlm } from '@/lib/autofill/mapping';
 import { runInTab } from '@/lib/autofill/dispatch';
 import { canSave, MAX_LEARNED_LENGTH, savedKey } from '@/lib/autofill/savedAnswers';
@@ -23,7 +25,7 @@ import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/res
 import { getSettings } from '@/lib/storage/settings';
 import { keepAlive } from '@/lib/keepAlive';
 import type { Browser } from 'wxt/browser';
-import type { AutofillReport, CheckItem, FilledField, Framed, MemoryReply, MessageMap, MsgType, Posting } from '@/lib/types';
+import type { AutofillReport, CheckItem, FilledField, Framed, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
 
 declare global {
   // Set only in e2e builds
@@ -134,6 +136,16 @@ async function pastePosting(tabId: number, pasted: string): Promise<Posting> {
   const posting: Posting = { url: tab.url ?? '', title: tab.title ?? '', text, at: Date.now() };
   await browser.storage.session.set({ [postingKey(tabId)]: posting });
   return posting;
+}
+
+// Fills one field with text the panel sends and, once it is in the page, records the answer in the log
+async function insertDraft(payload: MessageMap['draft:insert'][0]): Promise<Reply<'draft:insert'>> {
+  const { tabId, frameId, id, question, text } = payload;
+  const outcome = await sendToFrame(tabId, frameId, 'frame:insert', { id, text });
+  if (!outcome.ok) return { ok: false, message: outcome.reason };
+  const url = (await tabUrl(tabId)) ?? '';
+  await appendAnswerLog({ question, answer: text, url, at: Date.now() }).catch((error: unknown) => logFailure('could not log the answer', error));
+  return { ok: true };
 }
 
 async function injectContentScript(tabId: number, frameId: number): Promise<void> {
@@ -283,6 +295,13 @@ export default defineBackground(() => {
       'resume:pdf': ({ resumeId }) => logged('resume:pdf failed', () => getResumePdfWire(resumeId)),
       'posting:capture': ({ tabId, force }) => logged('posting:capture failed', () => capturePosting(tabId, force)),
       'posting:paste': ({ tabId, text }) => pastePosting(tabId, text),
+      'draft:make': ({ tabId, question, maxLength, note }) =>
+        logged('draft:make failed', async () => {
+          const stored = (await browser.storage.session.get(postingKey(tabId)))[postingKey(tabId)] as Posting | undefined;
+          const posting = stored ? { title: stored.title, text: stored.text } : null;
+          return makeDraft({ question, maxLength, note, posting });
+        }),
+      'draft:insert': (payload) => logged('draft:insert failed', () => insertDraft(payload)),
       'autofill:run': ({ tabId, resumeId }) => logged('autofill:run failed', () => runAutofillOnce(tabId, resumeId)),
       'autofill:show': ({ tabId, frameId, id }) =>
         logged('autofill:show failed', async () => {

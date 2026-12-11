@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { detex } from '@/lib/profile/detex';
-import { getMaster, saveMaster } from '@/lib/storage/master';
+import { DRAFT_LIMIT, getMaster, saveMaster } from '@/lib/storage/master';
 import { getDefaultResume } from '@/lib/storage/resumes';
 
 const SAVE_DELAY_MS = 800;
-const DRAFT_LIMIT = 12000;
 
 export function MasterSection() {
   const [text, setText] = useState('');
@@ -88,7 +87,7 @@ export function MasterSection() {
         <textarea rows={16} value={text} onChange={(e) => edit(e.target.value)} />
       </label>
       <p className="meta">{text.length} characters</p>
-      {text.length > DRAFT_LIMIT && <p className="status bad">Drafts read the first 12,000 characters</p>}
+      {text.length > DRAFT_LIMIT && <p className="status bad">Drafts read the first {DRAFT_LIMIT.toLocaleString('en-US')} characters</p>}
       {failure && (
         <p className="status bad" role="alert">
           {failure}
