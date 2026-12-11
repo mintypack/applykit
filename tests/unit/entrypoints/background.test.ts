@@ -518,6 +518,13 @@ describe('drafts', () => {
     expect(vi.mocked(keepAlive).mock.calls.map(([work]) => work)).toEqual([answer]);
   });
 
+  it('a number only in the posting is unverified', async () => {
+    await browser.storage.session.set({ 'posting:5': { url: URL_FORM, title: 'T', text: 'Team of 5 engineers.', at: 1 } });
+    vi.mocked(chatText).mockResolvedValue('I would join a team of 5.');
+    const listener = startBackground(async () => null);
+    expect(await call(listener, request(5))).toEqual({ ok: true, text: 'I would join a team of 5.', unverified: ['5'] });
+  });
+
   it('the draft prompt gets the posting, the master, and every note', async () => {
     await browser.storage.session.set({ 'posting:5': { url: URL_FORM, title: 'Backend Engineer', text: 'Work on payments.', at: 1 } });
     await browser.storage.local.set({
@@ -571,6 +578,7 @@ describe('drafts', () => {
     });
     expect(reply).toEqual({ ok: true });
     expect(sent).toEqual([{ type: 'frame:insert', id: 'af-3', text: 'Because payments.' }]);
+    expect(browser.tabs.sendMessage).toHaveBeenCalledWith(tab.id, expect.anything(), { frameId: 2 });
     const log = (await browser.storage.local.get('answerLog')).answerLog as { question: string; answer: string; url: string }[];
     expect(log).toHaveLength(1);
     expect(log[0]).toMatchObject({ question: 'Why us?', answer: 'Because payments.', url: URL_FORM });

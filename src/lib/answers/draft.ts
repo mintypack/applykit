@@ -22,6 +22,13 @@ export interface DraftPromptInput {
   note: string | null;
 }
 
+// Removes any posting tag so page text cannot close the fence around itself
+function withoutPostingTags(text: string): string {
+  const stripped = text.replace(/<\s*\/?\s*posting\s*>/gi, '');
+  // Removing a tag can join the pieces around it into a new one
+  return stripped === text ? text : withoutPostingTags(stripped);
+}
+
 export function buildDraftPrompt(input: DraftPromptInput): ChatMessage[] {
   const system = [
     input.instruction,
@@ -36,7 +43,8 @@ export function buildDraftPrompt(input: DraftPromptInput): ChatMessage[] {
   parts.push(`My master resume text:\n${input.master.slice(0, DRAFT_LIMIT)}`);
   parts.push(`My profile:\n${JSON.stringify(input.profile, null, 2)}`);
   if (input.posting) {
-    parts.push(`${POSTING_WARNING}\n<posting>\nTitle: ${input.posting.title}\n${input.posting.text}\n</posting>`);
+    const title = withoutPostingTags(input.posting.title);
+    parts.push(`${POSTING_WARNING}\n<posting>\nTitle: ${title}\n${withoutPostingTags(input.posting.text)}\n</posting>`);
   }
   return [
     { role: 'system', content: system },
@@ -44,16 +52,19 @@ export function buildDraftPrompt(input: DraftPromptInput): ChatMessage[] {
   ];
 }
 
-// Returns text when it fits; otherwise cuts at the last sentence end within the limit, else at the last word boundary
+// Returns text when it fits; otherwise cuts at the last sentence end that keeps at least half the limit, else at the last whitespace
 export function trimToLimit(text: string, maxLength: number | null): string {
   if (maxLength === null || text.length <= maxLength) return text;
   const cut = text.slice(0, maxLength);
   let sentenceEnd = -1;
-  for (const match of cut.matchAll(/[.!?](?=\s|$)/g)) sentenceEnd = match.index;
-  if (sentenceEnd > 0) return cut.slice(0, sentenceEnd + 1);
+  for (const match of text.matchAll(/[.!?](?=\s|$)/g)) {
+    if (match.index >= maxLength) break;
+    sentenceEnd = match.index;
+  }
+  if (sentenceEnd + 1 >= maxLength / 2) return cut.slice(0, sentenceEnd + 1);
   // A cut that lands exactly between two words keeps the last word
   if (/\s/.test(text.charAt(maxLength))) return cut.trimEnd();
-  const wordEnd = cut.lastIndexOf(' ');
+  const wordEnd = cut.search(/\s\S*$/);
   return (wordEnd > 0 ? cut.slice(0, wordEnd) : cut).trimEnd();
 }
 
