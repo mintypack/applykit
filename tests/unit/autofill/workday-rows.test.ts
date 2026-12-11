@@ -28,6 +28,7 @@ const DEGREE: EducationEntry = {
 
 const WORK_SECTION = '[aria-labelledby="Work-Experience-section"]';
 const EDUCATION_SECTION = '[aria-labelledby="Education-section"]';
+const LEAF = '[data-automation-id="menuItem"] [data-automation-id="promptLeafNode"]';
 const NEVER_IDS = ['delete-file', 'select-files', 'dateIcon', 'pageFooterBackButton', 'pageFooterNextButton', 'backToJobPosting'];
 
 let clicks: Element[] = [];
@@ -79,6 +80,13 @@ function checks(report: FrameReport): string[] {
   return report.toCheck.map((item) => `${item.label}: ${item.reason}`);
 }
 
+// A Workday that ignores the pick: the leaf click is recorded and reaches nothing on the page
+function ignorePick(event: Event): void {
+  if (!(event.target instanceof Element) || !event.target.closest(LEAF)) return;
+  clicks.push(event.target);
+  event.stopPropagation();
+}
+
 function clickedText(selector: string): string[] {
   return clicks.filter((target) => target.matches(selector)).map((target) => (target.textContent ?? '').trim());
 }
@@ -91,6 +99,7 @@ beforeEach(() => {
 
 afterEach(() => {
   document.removeEventListener('click', recordClick, true);
+  window.removeEventListener('click', ignorePick, true);
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -111,10 +120,18 @@ describe('Workday rows', () => {
     expect(input('[id$="--endDate-dateSectionYear-input"]').value).toBe('2023');
     expect(input('[id$="--firstYearAttended-dateSectionYear-input"]').value).toBe('2016');
     expect(input('[id$="--lastYearAttended-dateSectionYear-input"]').value).toBe('2020');
-    expect(clickedText('[data-automation-id="menuItem"]')).toEqual(['Sanford Medical Center']);
+    expect(clickedText(LEAF)).toEqual(['Sanford Medical Center']);
     expect(clickedText('ul[role="listbox"] [role="option"]')).toEqual(['Bachelor of Science']);
     expect(filledLabels(report)).toEqual(
-      expect.arrayContaining(['Work 1: Job Title', 'Work 1: Company', 'Work 1: From', 'Work 1: To', 'Education 1: Degree', 'Education 1: From']),
+      expect.arrayContaining([
+        'Work 1: Job Title',
+        'Work 1: Company',
+        'Work 1: From',
+        'Work 1: To',
+        'Education 1: School or University',
+        'Education 1: Degree',
+        'Education 1: From',
+      ]),
     );
     expect(report.filled.every((item) => item.source === 'rule')).toBe(true);
   });
@@ -272,7 +289,7 @@ describe('Workday rows', () => {
       target.matches(`${WORK_SECTION} [data-automation-id="add-button"], ${EDUCATION_SECTION} [data-automation-id="add-button"]`) ||
       target.matches('[data-automation-id="formField-degree"] button[aria-haspopup="listbox"]') ||
       target.matches('ul[role="listbox"] [role="option"]') ||
-      target.matches('[role="option"][data-automation-id="menuItem"]') ||
+      target.matches(LEAF) ||
       target.matches('[data-automation-id="formField-currentlyWorkHere"] input[type="checkbox"]');
     expect(clicks.length).toBeGreaterThan(0);
     expect(clicks.filter((target) => !allowed(target))).toEqual([]);
@@ -288,7 +305,7 @@ describe('Workday rows', () => {
     type('[id$="--firstYearAttended-dateSectionYear-input"]', '2016');
     const { report } = await run(profileWith([], [DEGREE]));
     expect(addClicks(EDUCATION_SECTION)).toBe(0);
-    expect(clickedText('[data-automation-id="menuItem"]')).toEqual(['Sanford Medical Center']);
+    expect(clickedText(LEAF)).toEqual(['Sanford Medical Center']);
     expect(input('[id$="--lastYearAttended-dateSectionYear-input"]').value).toBe('2020');
     expect(checks(report).some((text) => text.includes('not in your profile') || text.includes('check the rows'))).toBe(false);
   });
@@ -328,11 +345,12 @@ describe('Workday rows in the frame pipeline', () => {
 
   it('a school pick that shows no pill closes the results before the page is scanned', async () => {
     load('workday-experience.html');
+    window.addEventListener('click', ignorePick, true);
     // No field of study, so no later picker search closes the school results by chance
     const done = prepareFrame({ profile: profileWith([], [{ ...DEGREE, field: '' }]), resumeId: null, getResume: async () => null, scanOptions: { checkGeometry: false } });
     await vi.runAllTimersAsync();
     const { report, pending } = await done;
-    expect(clickedText('[data-automation-id="menuItem"]')).toEqual(['Sanford Medical Center']);
+    expect(clickedText(LEAF)).toEqual(['Sanford Medical Center']);
     expect(checks(report)).toContain('Education 1: School or University: Check the selection');
     expect(document.querySelector('[data-automation-id="promptLeafNode"]')).toBeNull();
     expect([...report.toCheck, ...pending].filter((item) => item.label === '')).toEqual([]);

@@ -1,6 +1,6 @@
 # Workday notes
 
-Observed on one live Workday tenant (renamed Acme) on 2026-12-10 and 2026-12-11. Each note says how it was seen.
+Observed on one live Workday tenant (renamed Acme) on 2026-12-10 and 2026-12-11, and on a second tenant on 2026-12-11 where a note says so. Each note says how it was seen.
 
 ## Pages
 
@@ -25,7 +25,8 @@ Observed on one live Workday tenant (renamed Acme) on 2026-12-10 and 2026-12-11.
 - A chosen value shows as a pill: `ul[data-automation-id="selectedItemList"]`, then `li[data-automation-id="menuItem"]`, then `div[id^="pill-"]` with aria-label "<value>, press delete to clear value." (captured in workday-phonecode-pill.html). The pill element has `role="option"`, so a pill counts as an option when nothing is open.
 - `promptAriaInstruction` reads "1 item selected, <value>" when a pill exists.
 - Escape closed the result list.
-- Live check (Task 4b): a synthetic keydown with only key 'Enter' did not run the search; the owner had to type and press Enter. The fix focuses the input and sends keydown, keypress and keyup with key 'Enter', code 'Enter', keyCode and which 13; untested live until the owner reruns.
+- Live check (Task 4b): a synthetic keydown with only key 'Enter' did not run the search; the owner had to type and press Enter. The fix focuses the input and sends keydown, keypress and keyup with key 'Enter', code 'Enter', keyCode and which 13; confirmed on the second tenant on 2026-12-11, where it ran the search.
+- Live check (second tenant, 2026-12-11, School): after Enter showed the results, the first row was highlighted (`aria-selected="true"`, and the listbox's `aria-activedescendant`) but not checked (aria-label "<value> not checked"). A second synthetic Enter did not commit it. A `pointerdown, mousedown, mouseup, click` sequence on the row (`[role=option][data-automation-id=menuItem]`) committed nothing and left the list open. The same sequence on the row's `[data-automation-id="promptLeafNode"]` committed it: the pill appeared and the list closed.
 
 ## Rows (My Experience)
 

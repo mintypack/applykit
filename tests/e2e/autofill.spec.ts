@@ -478,7 +478,9 @@ test.describe('Workday', () => {
 
     expect(events.clicks.filter((click) => click.automationId !== null && NEVER_IDS.includes(click.automationId))).toEqual([]);
     expect(events.submits).toBe(0);
-    // A school pick with no pill closes its results, so their rows are never reported
+    // The leaf click commits the school, so its pill shows and its results close
+    await expect(education.locator('[data-automation-id="formField-school"] [id^="pill-"]')).toHaveText('Sanford Medical Center');
+    expect(filledLabels(report)).toContain('Education 1: School or University');
     expect(checkLabels(report).filter((label) => label === '')).toEqual([]);
     await page.close();
   });

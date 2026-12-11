@@ -3,7 +3,7 @@ import { fillTextLike, fire, mouseSequence, normalize, OPTION_NOT_FOUND, pressKe
 import { resolveLabel, resolveSection } from '../labels';
 import { idFor, optionText, type ExtraScan } from '../scan';
 
-// Rows of the multiselect search results that may be clicked (workday-notes.md: results are role="option" with data-automation-id="menuItem")
+// Rows of the multiselect search results whose leaf node may be clicked (workday-notes.md: results are role="option" with data-automation-id="menuItem")
 export const PICKER_ROW_IDS = ['menuItem'];
 
 const FORM_FIELD = '[data-automation-id^="formField-"]';
@@ -147,14 +147,15 @@ async function fillPicker(input: HTMLInputElement, picker: Element, wanted: stri
   }, ROWS_WAIT_MS);
 
   const leaves = (rows ?? []).filter((row) => row.querySelector(LEAF) !== null);
-  const match = uniqueRow(leaves, wanted);
-  if (!match) {
+  const leaf = uniqueRow(leaves, wanted)?.querySelector(LEAF) ?? null;
+  if (!leaf) {
     pressKey(input, 'Escape');
     setNativeValue(input, '');
     fire(input, 'input');
     return OPTION_NOT_FOUND;
   }
-  mouseSequence(match);
+  // Workday commits a pick on a click inside the row's leaf node, not on the row (workday-notes.md)
+  mouseSequence(leaf);
   const pill = await waitFor(() => picker.querySelector(PILL), PILL_WAIT_MS);
   if (pill) return { ok: true };
   // A pick that shows no pill may leave the results open, and their rows would be scanned as fields

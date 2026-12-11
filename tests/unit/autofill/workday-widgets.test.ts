@@ -169,13 +169,14 @@ describe('Workday widgets', () => {
     const keys: string[] = [];
     els[0]?.addEventListener('keydown', (event) => keys.push((event as KeyboardEvent).key));
     const outcome = await settle(fillWidget(field, els, { kind: 'text', text: 'Sanford Medical Center' }) ?? Promise.reject(new Error('not owned')));
-    // Enter runs the search; Escape closes the results once the pick shows no pill
-    expect(keys).toEqual(['Enter', 'Escape']);
+    // Enter runs the search; the pick closes the results, so no Escape follows
+    expect(keys).toEqual(['Enter']);
     expect(clicks).toHaveLength(1);
-    expect(clicks[0]?.getAttribute('data-automation-id')).toBe('menuItem');
+    expect(clicks[0]?.getAttribute('data-automation-id')).toBe('promptLeafNode');
+    expect(clicks[0]?.closest('[role="option"]')?.getAttribute('data-automation-id')).toBe('menuItem');
     expect(clicks[0]?.textContent?.trim()).toBe('Sanford Medical Center');
-    // The emulation never adds a pill, so the click is left for the owner to check
-    expect(outcome).toEqual({ ok: false, reason: 'Check the selection' });
+    expect(el('[data-automation-id="formField-school"] [id^="pill-"]').textContent).toBe('Sanford Medical Center');
+    expect(outcome).toEqual({ ok: true });
   });
 
   it('picker with no match clears and reports', async () => {
@@ -316,6 +317,24 @@ describe('emulateWorkday', () => {
     (agency as HTMLElement).click();
     expect(source.textContent).toBe('Select One');
     expect(document.querySelector('[data-automation-id="selectedItemList"] [id^="pill-"]')).toBeNull();
+  });
+
+  it('a pick commits only from a click inside the leaf node', () => {
+    load('workday-experience-rows.html');
+    const search = el<HTMLInputElement>('[data-automation-id="formField-school"] input');
+    search.focus();
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+    const row = Array.from(document.querySelectorAll('[role="option"][data-automation-id="menuItem"]')).find(
+      (option) => option.textContent?.trim() === 'Sanford Medical Center',
+    ) as HTMLElement;
+    row.click();
+    expect(document.querySelector('[data-automation-id="formField-school"] [id^="pill-"]')).toBeNull();
+    expect(row.isConnected).toBe(true);
+    el<HTMLElement>('[aria-label="Sanford Medical Center not checked"] [data-automation-id="promptLeafNode"]').click();
+    expect(el('[data-automation-id="formField-school"] [id^="pill-"]').getAttribute('aria-label')).toBe(
+      'Sanford Medical Center, press delete to clear value.',
+    );
+    expect(document.querySelector('[data-automation-id="promptLeafNode"]')).toBeNull();
   });
 
   it('an Add inserts the captured empty row only while the section has none', () => {

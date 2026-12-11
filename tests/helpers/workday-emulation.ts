@@ -11,6 +11,7 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
   ];
   const ROW_SECTIONS = ['Work-Experience-section', 'Education-section'];
   const RESULTS_SELECTOR = '[data-automation-id="responsiveMonikerPrompt"]';
+  const PICKER_SELECTOR = '[data-uxi-widget-type="multiselect"]';
 
   function parse(name: string): Document | null {
     const html = captures[name];
@@ -35,6 +36,10 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
     prompt.querySelector('[role="option"]'),
   );
 
+  // The holder of a chosen value's pill, as captured in workday-phonecode-pill.html
+  const pillHolder = parse('workday-phonecode-pill.html')?.querySelector('[data-automation-id="selectedItemList"]')?.parentElement ?? null;
+  let pills = 0;
+
   // The empty row each section shows after its first Add, keyed by the section's heading id
   const emptyRows = new Map<string, Element>();
   const rowsCapture = parse('workday-experience-rows.html');
@@ -45,6 +50,19 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
 
   function isResults(el: Element): boolean {
     return el.matches(RESULTS_SELECTOR) && !!el.querySelector('[role="option"]');
+  }
+
+  // "A chosen value shows as a pill" beside the search input of its picker
+  function commitPill(input: Element, value: string): void {
+    if (!pillHolder) return;
+    const holder = doc.importNode(pillHolder, true);
+    const pill = holder.querySelector('[id^="pill-"]');
+    pills += 1;
+    pill?.setAttribute('id', `pill-emulated-${pills}`);
+    pill?.setAttribute('aria-label', `${value}, press delete to clear value.`);
+    const text = holder.querySelector('[data-automation-id="promptOption"]');
+    if (text) text.textContent = value;
+    input.parentElement?.after(holder);
   }
 
   function closeAll(): void {
@@ -72,6 +90,16 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
         doc.body.append(shown);
         trigger.setAttribute('aria-expanded', 'true');
         trigger.setAttribute('aria-controls', shown.id);
+        return;
+      }
+
+      // Task 12b live check: a click inside a result's promptLeafNode commits the pick to the focused search input's picker and closes the list.
+      // A click on the row alone commits nothing.
+      const leaf = target.closest('[data-automation-id="promptLeafNode"]');
+      const searching = doc.activeElement instanceof HTMLInputElement && doc.activeElement.closest(PICKER_SELECTOR) ? doc.activeElement : null;
+      if (leaf && leaf.isConnected && leaf.closest(RESULTS_SELECTOR) && searching) {
+        commitPill(searching, (leaf.textContent ?? '').replace(/\s+/g, ' ').trim());
+        closeAll();
         return;
       }
 
