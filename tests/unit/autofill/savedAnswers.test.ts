@@ -94,6 +94,17 @@ describe('matchSavedAnswer', () => {
     expect(matchSavedAnswer(field({ label: 'Pronouns?' }), one)).toEqual({ kind: 'text', text: 'they/them' });
   });
 
+  it('a one-word question with a required marker is matched', () => {
+    const one = [answer('Pronouns?', 'Application Questions', 'they/them')];
+    expect(matchSavedAnswer(field({ label: 'Pronouns?*' }), one)).toEqual({ kind: 'text', text: 'they/them' });
+    expect(matchSavedAnswer(field({ label: 'Pronouns? (required)' }), one)).toEqual({ kind: 'text', text: 'they/them' });
+  });
+
+  it('a digits-only saved answer is never filled', () => {
+    const digits = [answer('Are you open to relocation?', 'Application Questions', '12345678')];
+    expect(matchSavedAnswer(field(), digits)).toBeNull();
+  });
+
   it('textarea never matches a saved answer', () => {
     expect(matchSavedAnswer(field({ kind: 'textarea' }), saved)).toBeNull();
   });

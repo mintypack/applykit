@@ -314,6 +314,21 @@ describe('runInTab with saved answers', () => {
     expect(map).not.toHaveBeenCalled();
   });
 
+  it('a rule-filled how-did-you-hear field is not touched by a saved answer', async () => {
+    const hear = 'How did you hear about us';
+    const hearSaved: SavedAnswer = { id: 'a2', question: hear, section: '', key: savedKey(hear, ''), answer: 'Referral', at: 0 };
+    const apply = vi.fn(makeDeps().apply);
+    await runInTab(
+      makeDeps({
+        frames: async () => [{ frameId: 0, url: 'https://a.test/' }],
+        prepare: async () => prepared([], { filled: [{ id: 'af-1', label: hear, source: 'rule' }] }),
+        apply,
+        savedAnswers: async () => [hearSaved],
+      }),
+    );
+    expect(apply).toHaveBeenCalledWith(0, []);
+  });
+
   it('saved answers are not sent to frames', async () => {
     const seen: unknown[][] = [];
     const prepare = async (...args: unknown[]) => {

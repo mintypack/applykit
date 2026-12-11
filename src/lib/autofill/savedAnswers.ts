@@ -6,10 +6,14 @@ const CHOICE_KINDS: FieldKind[] = ['select', 'radio', 'combobox'];
 const MIN_LABEL_WORDS = 2;
 const WORKDAY_ROW_PREFIX = 'row-';
 
+// Removes required markers such as "*" and "(required)"
+function stripRequiredMarkers(text: string): string {
+  return text.replace(/\(required\)/gi, ' ').replace(/\*/g, ' ');
+}
+
 export function normalizeQuestion(text: string): string {
-  return text
+  return stripRequiredMarkers(text)
     .toLowerCase()
-    .replace(/\(required\)/g, ' ')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -25,13 +29,13 @@ export function savedKey(label: string, section: string): string {
 }
 
 export function canSave(field: { id: string; kind: FieldKind; label: string; section: string }): boolean {
-  const label = field.label.trim();
+  const label = stripRequiredMarkers(field.label).trim();
   if (label === '') return false;
   if (label.split(/\s+/).length < MIN_LABEL_WORDS && !label.endsWith('?')) return false;
   if (OTHER_PERSON_SECTION.test(field.section)) return false;
   if (field.id.startsWith(WORKDAY_ROW_PREFIX)) return false;
   if (matchesAnyRule(field)) return false;
-  return !isSensitive({ kind: field.kind, label });
+  return !isSensitive({ kind: field.kind, label: field.label });
 }
 
 function resolveOption(options: string[], answer: string): string | null {
@@ -45,7 +49,7 @@ export function matchSavedAnswer(field: ScannedField, answers: SavedAnswer[]): F
   if (!canSave(field)) return null;
   const key = savedKey(field.label, field.section);
   const saved = answers.find((a) => a.key === key);
-  if (!saved) return null;
+  if (!saved || isSensitive({ kind: field.kind, label: field.label, value: saved.answer })) return null;
   if (!CHOICE_KINDS.includes(field.kind)) return { kind: 'text', text: saved.answer };
   const option = resolveOption(field.options, saved.answer);
   return option === null ? null : { kind: 'option', option };
