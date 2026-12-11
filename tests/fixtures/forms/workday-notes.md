@@ -1,0 +1,62 @@
+# Workday notes
+
+Observed on one live Workday tenant (renamed Acme) on 2026-12-10 and 2026-12-11. Each note says how it was seen.
+
+## Pages
+
+- The apply flow has six steps: My Information, My Experience, Application Questions 1 of 2, Application Questions 2 of 2, Voluntary Disclosures, Review. `progressBarActiveStep` holds the current step's text.
+- The page container is `applyFlowPage`. `pageFooterNextButton` reads "Save and Continue", and `pageFooterBackButton` reads "Back".
+- The address keeps `?source=LinkedIn` when the page moves from `applyManually` to `apply`.
+- Each field sits in `data-automation-id="formField-<name>"`. Row fields carry a counter in their ids (`workExperience-6--startDate`, `education-15--degree`) that changes with every Add. Find them by the `formField-` name inside the row, never by id.
+
+## Dropdown button (`button[aria-haspopup="listbox"]`)
+
+- Used for: How Did You Hear About Us? (`formField-source`, 21 options plus "Select One"), Country, State (`formField-countryRegion`, 62 options), Phone Device Type, Degree (26 options), every Yes/No question, gender, race/ethnicity, Hispanic or Latino, veteran status.
+- A click on the button opens a `ul[role="listbox"]` of `li[role="option"]`. The first option is "Select One".
+- The button's text is the current value. Its aria-label is "<label> <value> Required".
+- The list is flat on this tenant. No category levels were seen.
+- Escape on the focused button closed the open list.
+
+## Multiselect search (`data-uxi-widget-type="multiselect"`)
+
+- Used for: School (`formField-school`), Field of Study (`formField-fieldOfStudy`), Country Phone Code (`formField-countryPhoneCode`).
+- The search input has placeholder "Search". Typing alone shows nothing. Enter in that input runs the search (seen with real keystrokes).
+- Results are `role="option"` elements with `data-automation-id="menuItem"`. Matching is loose: "Stanford" returned "Disted-Stamford College", "Sanford Medical Center", and several identical "Sanford-Brown College" rows. Only an exact, unique text match may be chosen.
+- A chosen value shows as a pill: `ul[data-automation-id="selectedItemList"]`, then `li[data-automation-id="menuItem"]`, then `div[id^="pill-"]` with aria-label "<value>, press delete to clear value." (captured in workday-phonecode-pill.html). The pill element has `role="option"`, so a pill counts as an option when nothing is open.
+- `promptAriaInstruction` reads "1 item selected, <value>" when a pill exists.
+- Escape closed the result list.
+
+## Rows (My Experience)
+
+- The sections are Work Experience, Education, Certifications, Resume/CV. There is no Websites section on this tenant.
+- Each section has one `data-automation-id="add-button"` with the text "Add" inside `[aria-labelledby="<Section>-section"]` (`Work-Experience-section`, `Education-section`, `Certifications-section`). The button has no `type` attribute.
+- A synthetic `.click()` on Add added a row. Each row has a "Delete" button with no automation id and no aria-label.
+- Work row fields: jobTitle, companyName, location, currentlyWorkHere (checkbox), startDate, endDate, roleDescription (textarea).
+- Education row fields: school (multiselect), degree (dropdown button), fieldOfStudy (multiselect), firstYearAttended, lastYearAttended.
+- From and To dates are `role="group"` month/year parts with a hidden "current value is MM/YYYY" readout.
+- The Education section says to enter "Not Applicable" when there is no school.
+- An uploaded resume shows `file-upload-item-name`, `file-upload-successful`, and a `delete-file` button labelled "Delete <file name>".
+
+## Questions and disclosures
+
+- All Yes/No questions are dropdown buttons with "Select One", "Yes", "No". The accommodation, start date and pay questions are textareas.
+- Long question text is in `richText` blocks inside the legend. Over 200 characters was replaced with "Long text removed." in the captures.
+- This tenant asks no sponsorship question.
+- Terms: `formField-acceptTermsAndAgreements` holds an `input[type=checkbox]` whose own `label[for]` reads "I agree to the Terms & Conditions and Privacy Policy". The group heading reads "Terms and Conditions".
+
+## Navigation
+
+- A synthetic `.click()` on `pageFooterNextButton` moved My Information to My Experience. On My Experience a synthetic click did nothing, and a real mouse click moved on. Applykit never clicks this button.
+
+## Not observed
+
+These were not checked during capture. Code uses the Plan 1 generic behaviour for them, and the owner checks them live in Task 4b:
+
+- whether an untrusted `pointerdown, mousedown, mouseup, click` sequence opens a dropdown (a plain synthetic `.click()` did open Degree, State, the source list and gender);
+- which element has focus while a list is open;
+- whether Escape or blur changes a dropdown's value;
+- what an option click commits: trigger text, list closing, pill appearing;
+- how the bare `input[type=text]` beside each dropdown is hidden on the live page;
+- whether setting a date part with the native value setter plus `input` and `blur` keeps its value;
+- whether ticking "I currently work here" hides To;
+- the Add button's text once a section has a row.

@@ -19,3 +19,6 @@ dist/
 .wxt/
 test-results/
 playwright-report/
+
+# Private strings the fixture guard test checks for
+.private-strings
