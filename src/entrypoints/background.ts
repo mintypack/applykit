@@ -114,9 +114,11 @@ function lockKey(tabId: number): string {
 
 // Reads the tab's main frame and stores it as the posting when it looks like one, or when forced
 async function capturePosting(tabId: number, force: boolean): Promise<Posting | null> {
-  if (!force && (await browser.storage.session.get(lockKey(tabId)))[lockKey(tabId)] === true) return null;
+  const isLocked = async () => (await browser.storage.session.get(lockKey(tabId)))[lockKey(tabId)] === true;
+  if (!force && (await isLocked())) return null;
   const { title, text } = await sendToFrame(tabId, 0, 'page:text', {});
-  if (!force && !looksLikePosting(text)) return null;
+  // A run can start while the page is answering, so the lock is read again before storing
+  if (!force && (!looksLikePosting(text) || (await isLocked()))) return null;
   const url = await tabUrl(tabId);
   if (url === undefined) return null;
   const posting: Posting = { url, title, text, at: Date.now() };

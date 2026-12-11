@@ -436,6 +436,31 @@ describe('posting capture', () => {
     expect(await call(listener, { type: 'posting:capture', tabId: tab.id, force: true })).toMatchObject({ title: 'Voluntary Disclosures' });
   });
 
+  it('a run that starts while a capture waits on the page keeps the old posting', async () => {
+    const tab = await browser.tabs.create({ url: URL_DESC });
+    let answer: (reply: { title: string; text: string }) => void = () => undefined;
+    const listener = startBackground(async (_tabId, message) =>
+      message.type === 'page:text' ? new Promise((resolve) => (answer = resolve as typeof answer)) : null,
+    );
+    const posting = { url: URL_DESC, title: 'Backend Engineer', text: LONG, at: 1 };
+    await browser.storage.session.set({ [`posting:${tab.id}`]: posting });
+    const sendResponse = vi.fn();
+    listener({ type: 'posting:capture', tabId: tab.id, force: false }, panelSender(), sendResponse);
+    await vi.waitFor(() => expect(browser.tabs.sendMessage).toHaveBeenCalled());
+
+    await browser.storage.session.set({ [`postingLocked:${tab.id}`]: true });
+    answer({ title: 'Terms', text: 'legal text. '.repeat(300) });
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(null));
+    expect(await storedPosting(tab.id!)).toEqual(posting);
+  });
+
+  it('pasting blank text is rejected and stores nothing', async () => {
+    const tab = await browser.tabs.create({ url: URL_DESC });
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'posting:paste', tabId: tab.id, text: '  \n ' })).toEqual({ __error: 'Paste the posting text first' });
+    expect(await storedPosting(tab.id!)).toBeUndefined();
+  });
+
   it('posting survives navigation to the apply page', async () => {
     startBackground(async () => null);
     await browser.storage.session.set({ 'posting:5': { url: URL_DESC, title: 'T', text: LONG, at: 1 } });
