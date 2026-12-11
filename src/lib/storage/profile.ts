@@ -20,13 +20,14 @@ export const EMPTY_PROFILE: Profile = {
 
 export async function getProfile(): Promise<Profile> {
   const stored = (await browser.storage.local.get(KEY))[KEY] as Partial<Profile> | undefined;
+  const base = structuredClone(EMPTY_PROFILE);
   return {
-    ...EMPTY_PROFILE,
+    ...base,
     ...stored,
-    address: { ...EMPTY_PROFILE.address, ...stored?.address },
-    links: { ...EMPTY_PROFILE.links, ...stored?.links },
-    workAuth: { ...EMPTY_PROFILE.workAuth, ...stored?.workAuth },
-    eeo: { ...EMPTY_PROFILE.eeo, ...stored?.eeo },
+    address: { ...base.address, ...stored?.address },
+    links: { ...base.links, ...stored?.links },
+    workAuth: { ...base.workAuth, ...stored?.workAuth },
+    eeo: { ...base.eeo, ...stored?.eeo },
   };
 }
 

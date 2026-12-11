@@ -1,21 +1,15 @@
 import { useState } from 'react';
+import { ProfileTab } from '@/ui/ProfileTab';
+import { SettingsTab } from '@/ui/SettingsTab';
 
 function Apply() {
   return <p className="placeholder">Open an application page to autofill it.</p>;
 }
 
-function Profile() {
-  return <p className="placeholder">Your profile will live here.</p>;
-}
-
-function Settings() {
-  return <p className="placeholder">Endpoint and model settings will live here.</p>;
-}
-
 const TABS = [
   { id: 'apply', label: 'Apply', Component: Apply },
-  { id: 'profile', label: 'Profile', Component: Profile },
-  { id: 'settings', label: 'Settings', Component: Settings },
+  { id: 'profile', label: 'Profile', Component: ProfileTab },
+  { id: 'settings', label: 'Settings', Component: SettingsTab },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];

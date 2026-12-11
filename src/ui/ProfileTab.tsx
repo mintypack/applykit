@@ -1,0 +1,352 @@
+import { useEffect, useRef, useState } from 'react';
+import { send } from '@/lib/messaging';
+import { getProfile, saveProfile } from '@/lib/storage/profile';
+import type { EducationEntry, Profile, WorkEntry } from '@/lib/types';
+import { ResumesSection } from './ResumesSection';
+
+interface TextFieldProps {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  onBlur: () => void;
+  type?: string;
+  list?: string;
+}
+
+function TextField({ label, value, onChange, onBlur, type = 'text', list }: TextFieldProps) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input type={type} list={list} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
+    </label>
+  );
+}
+
+const EMPTY_WORK: WorkEntry = { company: '', title: '', location: '', start: '', end: null, description: '' };
+const EMPTY_EDUCATION: EducationEntry = { school: '', degree: '', field: '', start: '', end: null, gpa: '' };
+
+type TriState = boolean | null;
+
+function triToValue(value: TriState): string {
+  return value === null ? '' : value ? 'yes' : 'no';
+}
+
+function valueToTri(value: string): TriState {
+  return value === '' ? null : value === 'yes';
+}
+
+function TriSelect({ label, value, onChange }: { label: string; value: TriState; onChange: (value: TriState) => void }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <select value={triToValue(value)} onChange={(e) => onChange(valueToTri(e.target.value))}>
+        <option value="">Not set</option>
+        <option value="yes">Yes</option>
+        <option value="no">No</option>
+      </select>
+    </label>
+  );
+}
+
+// Fill only the scalar and link fields that are still empty
+function fillEmpty(current: Profile, imported: Partial<Profile>): Profile {
+  const next = structuredClone(current);
+  for (const key of ['firstName', 'lastName', 'email', 'phone'] as const) {
+    if (next[key] === '' && imported[key]) next[key] = imported[key];
+  }
+  for (const key of ['linkedin', 'github', 'portfolio'] as const) {
+    const value = imported.links?.[key];
+    if (next.links[key] === '' && value) next.links[key] = value;
+  }
+  return next;
+}
+
+export function ProfileTab() {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [skillsText, setSkillsText] = useState('');
+  const [pending, setPending] = useState<Partial<Profile> | null>(null);
+  const [importError, setImportError] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void getProfile().then((loaded) => {
+      setProfile(loaded);
+      setSkillsText(loaded.skills.join(', '));
+    });
+  }, []);
+
+  if (!profile) return null;
+
+  const commit = (next: Profile) => {
+    setProfile(next);
+    void saveProfile(next);
+  };
+  const save = () => void saveProfile(profile);
+  const edit = (change: (draft: Profile) => void) => {
+    const next = structuredClone(profile);
+    change(next);
+    setProfile(next);
+    return next;
+  };
+
+  const importFile = async (file: File) => {
+    setImportError('');
+    setPending(null);
+    try {
+      const reply = await send('profile:importTex', { tex: await file.text() });
+      if (!reply.ok) {
+        setImportError(reply.message);
+        return;
+      }
+      commit(fillEmpty(profile, reply.profile));
+      if (reply.profile.work || reply.profile.education || reply.profile.skills) setPending(reply.profile);
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const replaceLists = () => {
+    if (!pending) return;
+    const next = structuredClone(profile);
+    if (pending.work) next.work = pending.work;
+    if (pending.education) next.education = pending.education;
+    if (pending.skills) {
+      next.skills = pending.skills;
+      setSkillsText(pending.skills.join(', '));
+    }
+    commit(next);
+    setPending(null);
+  };
+
+  const field = (label: string, read: (p: Profile) => string, write: (p: Profile, value: string) => void, type?: string) => (
+    <TextField
+      label={label}
+      type={type}
+      value={read(profile)}
+      onChange={(value) => edit((draft) => write(draft, value))}
+      onBlur={save}
+    />
+  );
+
+  return (
+    <div className="stack">
+      <ResumesSection />
+
+      <section className="section">
+        <h2>Import</h2>
+        <div className="row">
+          <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
+            Import from resume .tex
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".tex"
+            hidden
+            data-testid="import-file"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void importFile(file);
+            }}
+          />
+        </div>
+        {importError && <p className="status bad">{importError}</p>}
+        {pending && (
+          <div className="confirm">
+            <p>Replace work history, education, and skills with what's in this file?</p>
+            <div className="row">
+              <button type="button" className="btn" onClick={replaceLists}>
+                Replace
+              </button>
+              <button type="button" className="btn quiet" onClick={() => setPending(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="section">
+        <h2>Contact</h2>
+        <div className="grid2">
+          {field('First name', (p) => p.firstName, (p, v) => (p.firstName = v))}
+          {field('Last name', (p) => p.lastName, (p, v) => (p.lastName = v))}
+        </div>
+        {field('Preferred name', (p) => p.preferredName, (p, v) => (p.preferredName = v))}
+        {field('Email', (p) => p.email, (p, v) => (p.email = v), 'email')}
+        {field('Phone', (p) => p.phone, (p, v) => (p.phone = v), 'tel')}
+      </section>
+
+      <section className="section">
+        <h2>Address</h2>
+        {field('Address line', (p) => p.address.line1, (p, v) => (p.address.line1 = v))}
+        <div className="grid2">
+          {field('City', (p) => p.address.city, (p, v) => (p.address.city = v))}
+          {field('State', (p) => p.address.state, (p, v) => (p.address.state = v))}
+          {field('Postal code', (p) => p.address.postalCode, (p, v) => (p.address.postalCode = v))}
+          {field('Country', (p) => p.address.country, (p, v) => (p.address.country = v))}
+        </div>
+      </section>
+
+      <section className="section">
+        <h2>Links</h2>
+        {field('LinkedIn', (p) => p.links.linkedin, (p, v) => (p.links.linkedin = v), 'url')}
+        {field('GitHub', (p) => p.links.github, (p, v) => (p.links.github = v), 'url')}
+        {field('Portfolio', (p) => p.links.portfolio, (p, v) => (p.links.portfolio = v), 'url')}
+      </section>
+
+      <section className="section">
+        <h2>Work authorization</h2>
+        <TriSelect
+          label="Authorized to work in the US"
+          value={profile.workAuth.authorizedUS}
+          onChange={(value) => commit(edit((draft) => (draft.workAuth.authorizedUS = value)))}
+        />
+        <TriSelect
+          label="Needs sponsorship"
+          value={profile.workAuth.needsSponsorship}
+          onChange={(value) => commit(edit((draft) => (draft.workAuth.needsSponsorship = value)))}
+        />
+      </section>
+
+      <section className="section">
+        <h2>Demographics</h2>
+        <datalist id="eeo-suggestions">
+          <option value="Prefer not to say" />
+        </datalist>
+        <TextField
+          label="Gender"
+          list="eeo-suggestions"
+          value={profile.eeo.gender}
+          onChange={(value) => edit((draft) => (draft.eeo.gender = value))}
+          onBlur={save}
+        />
+        <TextField
+          label="Race"
+          list="eeo-suggestions"
+          value={profile.eeo.race}
+          onChange={(value) => edit((draft) => (draft.eeo.race = value))}
+          onBlur={save}
+        />
+        <TextField
+          label="Hispanic or Latino"
+          list="eeo-suggestions"
+          value={profile.eeo.hispanicLatino}
+          onChange={(value) => edit((draft) => (draft.eeo.hispanicLatino = value))}
+          onBlur={save}
+        />
+        <TextField
+          label="Veteran status"
+          list="eeo-suggestions"
+          value={profile.eeo.veteran}
+          onChange={(value) => edit((draft) => (draft.eeo.veteran = value))}
+          onBlur={save}
+        />
+        <TextField
+          label="Disability status"
+          list="eeo-suggestions"
+          value={profile.eeo.disability}
+          onChange={(value) => edit((draft) => (draft.eeo.disability = value))}
+          onBlur={save}
+        />
+      </section>
+
+      <section className="section">
+        <h2>Work history</h2>
+        {profile.work.map((entry, index) => (
+          <div className="card" key={index}>
+            {field('Company', (p) => p.work[index]?.company ?? '', (p, v) => update(p.work, index, 'company', v))}
+            {field('Title', (p) => p.work[index]?.title ?? '', (p, v) => update(p.work, index, 'title', v))}
+            {field('Location', (p) => p.work[index]?.location ?? '', (p, v) => update(p.work, index, 'location', v))}
+            <div className="grid2">
+              {field('Start', (p) => p.work[index]?.start ?? '', (p, v) => update(p.work, index, 'start', v), 'month')}
+              {field('End (empty is Present)', (p) => p.work[index]?.end ?? '', (p, v) => (p.work[index]!.end = v || null), 'month')}
+            </div>
+            <label className="field">
+              <span>Description</span>
+              <textarea
+                rows={4}
+                value={entry.description}
+                onChange={(e) => edit((draft) => update(draft.work, index, 'description', e.target.value))}
+                onBlur={save}
+              />
+            </label>
+            <div className="row">
+              <button
+                type="button"
+                className="btn quiet"
+                onClick={() => commit(edit((draft) => draft.work.splice(index, 1)))}
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+        ))}
+        <div className="row">
+          <button type="button" className="btn" onClick={() => commit(edit((draft) => draft.work.push({ ...EMPTY_WORK })))}>
+            Add work entry
+          </button>
+        </div>
+      </section>
+
+      <section className="section">
+        <h2>Education</h2>
+        {profile.education.map((entry, index) => (
+          <div className="card" key={index}>
+            {field('School', (p) => p.education[index]?.school ?? '', (p, v) => update(p.education, index, 'school', v))}
+            {field('Degree', (p) => p.education[index]?.degree ?? '', (p, v) => update(p.education, index, 'degree', v))}
+            {field('Field of study', (p) => p.education[index]?.field ?? '', (p, v) => update(p.education, index, 'field', v))}
+            <div className="grid2">
+              {field('Start', (p) => p.education[index]?.start ?? '', (p, v) => update(p.education, index, 'start', v), 'month')}
+              {field('End (empty is Present)', (p) => p.education[index]?.end ?? '', (p, v) => (p.education[index]!.end = v || null), 'month')}
+            </div>
+            {field('GPA', (p) => p.education[index]?.gpa ?? '', (p, v) => update(p.education, index, 'gpa', v))}
+            <div className="row">
+              <button
+                type="button"
+                className="btn quiet"
+                onClick={() => commit(edit((draft) => draft.education.splice(index, 1)))}
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+        ))}
+        <div className="row">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => commit(edit((draft) => draft.education.push({ ...EMPTY_EDUCATION })))}
+          >
+            Add education entry
+          </button>
+        </div>
+      </section>
+
+      <section className="section">
+        <h2>Skills</h2>
+        <TextField
+          label="Skills, comma separated"
+          value={skillsText}
+          onChange={setSkillsText}
+          onBlur={() =>
+            commit({
+              ...profile,
+              skills: skillsText
+                .split(',')
+                .map((skill) => skill.trim())
+                .filter((skill) => skill !== ''),
+            })
+          }
+        />
+      </section>
+    </div>
+  );
+}
+
+// Set one string field on the entry at index
+function update<T extends WorkEntry | EducationEntry>(entries: T[], index: number, key: keyof T, value: string) {
+  const entry = entries[index];
+  if (entry) (entry[key] as string) = value;
+}

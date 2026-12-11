@@ -27,6 +27,16 @@ describe('profile storage', () => {
     expect(await getProfile()).toEqual(EMPTY_PROFILE);
   });
 
+  it('returns a copy that does not share arrays with the empty profile', async () => {
+    const first = await getProfile();
+    first.work.push(profile.work[0]!);
+    first.skills.push('Python');
+    expect((await getProfile()).work).toEqual([]);
+    expect((await getProfile()).skills).toEqual([]);
+    expect(EMPTY_PROFILE.work).toEqual([]);
+    expect(EMPTY_PROFILE.skills).toEqual([]);
+  });
+
   it('round-trips a saved profile', async () => {
     await saveProfile(profile);
     expect(await getProfile()).toEqual(profile);
