@@ -1,0 +1,181 @@
+import { chatJson, type ChatMessage } from '../llm/client';
+import { getProfileBoolean, getProfileList, getProfileValue } from '../storage/profile';
+import type { FillValue, MappingResult, Profile, ScannedField, Settings } from '../types';
+
+const BOOLEAN_PATHS = new Set(['workAuth.authorizedUS', 'workAuth.needsSponsorship']);
+// Arrays of objects are sent as context but cannot be fill paths
+const OBJECT_LIST_PATHS = new Set(['work', 'education']);
+
+const SYSTEM_PROMPT = `You map job application form fields to the applicant's profile. You only point at data; you never write values.
+
+For each field, reply with one action:
+- fill: the field takes a profile value. Give "path". Use fill for text inputs, and also for select or combobox fields that have no "options" listed (the site loads options only when opened).
+- choose: pick from the field's listed "options". Give "option" (exactly as listed) and the profile "path" that justifies it. For checkbox groups, give "options" (an array, each exactly as listed) and a list path such as "skills".
+- question: free-text questions that need a written answer (why this company, describe a project).
+- skip: the profile has no data for this field. Give a short "reason".
+
+Rules:
+- Only use paths from the index of available paths. Never invent values or paths.
+- Never guess. If the profile has no matching data, use skip.
+- Reply with JSON only, in this shape:
+{"fields":[
+{"id":"af-3","action":"fill","path":"address.city"},
+{"id":"af-7","action":"choose","option":"Yes","path":"workAuth.authorizedUS"},
+{"id":"af-8","action":"choose","options":["Python","TypeScript"],"path":"skills"},
+{"id":"af-9","action":"question"},
+{"id":"af-11","action":"skip","reason":"No veteran status in profile"}
+]}`;
+
+// Dotted leaf paths of the profile, plus the virtual fullName
+function collectPaths(value: unknown, prefix: string, out: string[]): void {
+  if (Array.isArray(value)) {
+    if (!OBJECT_LIST_PATHS.has(prefix)) out.push(prefix);
+    return;
+  }
+  if (typeof value === 'object' && value !== null) {
+    for (const [key, child] of Object.entries(value)) {
+      collectPaths(child, prefix ? `${prefix}.${key}` : key, out);
+    }
+    return;
+  }
+  out.push(prefix);
+}
+
+function availablePaths(profile: Profile): string[] {
+  const paths = ['fullName'];
+  collectPaths(profile, '', paths);
+  return paths;
+}
+
+export function buildMappingPrompt(fields: ScannedField[], profile: Profile): ChatMessage[] {
+  const compact = fields.map((f) => ({
+    id: f.id,
+    label: f.label,
+    kind: f.kind,
+    ...(f.options.length > 0 ? { options: f.options } : {}),
+    ...(f.required ? { required: true } : {}),
+  }));
+  const user = [
+    `Available paths:\n${availablePaths(profile).join('\n')}`,
+    `Profile:\n${JSON.stringify(profile)}`,
+    `Fields:\n${JSON.stringify(compact)}`,
+  ].join('\n\n');
+  return [
+    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'user', content: user },
+  ];
+}
+
+function check(id: string, reason: string): MappingResult {
+  return { id, outcome: 'check', reason };
+}
+
+function fill(id: string, value: FillValue, path: string, review?: string): MappingResult {
+  return review === undefined ? { id, outcome: 'fill', value, path } : { id, outcome: 'fill', value, path, review };
+}
+
+// Exact match first, then case-insensitive; returns the form's spelling
+function findOption(options: string[], wanted: string): string | null {
+  const exact = options.find((o) => o === wanted);
+  if (exact !== undefined) return exact;
+  const lower = wanted.toLowerCase();
+  return options.find((o) => o.toLowerCase() === lower) ?? null;
+}
+
+function optionMatchesValue(option: string, value: string): boolean {
+  const a = option.toLowerCase();
+  const b = value.toLowerCase();
+  return a === b || a.includes(b) || b.includes(a);
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+function mapFill(field: ScannedField, entry: Record<string, unknown>, profile: Profile): MappingResult {
+  const path = str(entry.path);
+  if (path === null) return check(field.id, 'No profile data');
+  if (field.kind === 'checkbox') {
+    const checked = BOOLEAN_PATHS.has(path) ? getProfileBoolean(profile, path) : null;
+    if (checked === null) return check(field.id, 'No profile data');
+    return fill(field.id, { kind: 'check', checked }, path);
+  }
+  const text = getProfileValue(profile, path);
+  if (text === null) return check(field.id, 'No profile data');
+  return fill(field.id, { kind: 'text', text }, path);
+}
+
+function mapBooleanChoice(field: ScannedField, path: string, profile: Profile): MappingResult {
+  const answer = getProfileBoolean(profile, path);
+  if (answer === null) return check(field.id, 'No profile data');
+  const pattern = answer ? /^yes\b/i : /^no\b/i;
+  const option = field.options.find((o) => pattern.test(o.trim()));
+  if (option === undefined) return check(field.id, "Options don't map to Yes or No");
+  return fill(field.id, { kind: 'option', option }, path);
+}
+
+function mapMultiChoice(field: ScannedField, wanted: unknown[], path: string, profile: Profile): MappingResult {
+  const list = (getProfileList(profile, path) ?? []).map((item) => item.toLowerCase());
+  const chosen: string[] = [];
+  for (const item of wanted) {
+    if (typeof item !== 'string') continue;
+    const option = findOption(field.options, item);
+    if (option !== null && list.includes(item.toLowerCase()) && !chosen.includes(option)) chosen.push(option);
+  }
+  if (chosen.length === 0) return check(field.id, 'No profile data');
+  return fill(field.id, { kind: 'options', options: chosen }, path);
+}
+
+function mapChoose(field: ScannedField, entry: Record<string, unknown>, profile: Profile): MappingResult {
+  const path = str(entry.path);
+  if (path === null) return check(field.id, 'No profile data');
+  if (Array.isArray(entry.options)) return mapMultiChoice(field, entry.options as unknown[], path, profile);
+  if (BOOLEAN_PATHS.has(path)) return mapBooleanChoice(field, path, profile);
+
+  const picked = str(entry.option);
+  const option = picked === null ? null : findOption(field.options, picked);
+  if (option === null) return check(field.id, "Model picked an option that isn't on the form");
+  const value = getProfileValue(profile, path);
+  if (value === null) return check(field.id, 'No profile data');
+  const review = optionMatchesValue(option, value) ? undefined : `Model chose "${option}"`;
+  return fill(field.id, { kind: 'option', option }, path, review);
+}
+
+function mapEntry(field: ScannedField, entry: Record<string, unknown>, profile: Profile): MappingResult {
+  switch (entry.action) {
+    case 'fill':
+      return mapFill(field, entry, profile);
+    case 'choose':
+      return mapChoose(field, entry, profile);
+    case 'question':
+      return field.kind === 'text' || field.kind === 'textarea'
+        ? { id: field.id, outcome: 'question' }
+        : check(field.id, 'Not mapped');
+    case 'skip':
+      return check(field.id, str(entry.reason) ?? 'No profile data');
+    default:
+      return check(field.id, 'Not mapped');
+  }
+}
+
+export function validateMapping(raw: unknown, fields: ScannedField[], profile: Profile): MappingResult[] {
+  const list = (raw as { fields?: unknown } | null)?.fields;
+  if (typeof raw !== 'object' || raw === null || !Array.isArray(list)) {
+    return fields.map((f) => check(f.id, 'Model reply could not be read'));
+  }
+  const entries = new Map<string, Record<string, unknown>>();
+  for (const item of list as unknown[]) {
+    if (typeof item !== 'object' || item === null) continue;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.id === 'string' && !entries.has(entry.id)) entries.set(entry.id, entry);
+  }
+  return fields.map((field) => {
+    const entry = entries.get(field.id);
+    return entry === undefined ? check(field.id, 'Not mapped') : mapEntry(field, entry, profile);
+  });
+}
+
+export async function mapWithLlm(settings: Settings, fields: ScannedField[], profile: Profile): Promise<MappingResult[]> {
+  const raw = await chatJson(settings, 'autofill', buildMappingPrompt(fields, profile));
+  return validateMapping(raw, fields, profile);
+}

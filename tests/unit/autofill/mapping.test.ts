@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+import { buildMappingPrompt, validateMapping } from '../../../src/lib/autofill/mapping';
+import { EMPTY_PROFILE } from '../../../src/lib/storage/profile';
+import type { FieldKind, Profile, ScannedField } from '../../../src/lib/types';
+
+const profile: Profile = {
+  ...EMPTY_PROFILE,
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  address: { line1: '1 Main St', city: 'Detroit', state: 'MI', postalCode: '48201', country: 'United States' },
+  workAuth: { authorizedUS: true, needsSponsorship: false },
+  eeo: { ...EMPTY_PROFILE.eeo, gender: 'Prefer not to say' },
+  skills: ['Python', 'TypeScript'],
+};
+
+function field(id: string, label: string, kind: FieldKind = 'text', options: string[] = []): ScannedField {
+  return { id, label, kind, options, required: false, maxLength: null, hasValue: false };
+}
+
+function run(raw: unknown, fields: ScannedField[], p: Profile = profile) {
+  return validateMapping({ fields: raw }, fields, p);
+}
+
+describe('validateMapping', () => {
+  it('resolves a valid fill from the profile', () => {
+    const results = run([{ id: 'af-1', action: 'fill', path: 'address.city' }], [field('af-1', 'City')]);
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'Detroit' }, path: 'address.city' },
+    ]);
+  });
+
+  it('fills a combobox with no listed options as text', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'address.country' }],
+      [field('af-1', 'Country', 'combobox', [])],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'United States' }, path: 'address.country' },
+    ]);
+  });
+
+  it('drops unknown ids', () => {
+    const results = run(
+      [
+        { id: 'af-1', action: 'fill', path: 'address.city' },
+        { id: 'af-99', action: 'fill', path: 'address.city' },
+      ],
+      [field('af-1', 'City')],
+    );
+    expect(results.map((r) => r.id)).toEqual(['af-1']);
+  });
+
+  it('turns an option that is not on the form into a check', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'Martian', path: 'address.country' }],
+      [field('af-1', 'Country', 'select', ['United States', 'Canada'])],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'check', reason: "Model picked an option that isn't on the form" },
+    ]);
+  });
+
+  it('matches options case-insensitively', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'united states', path: 'address.country' }],
+      [field('af-1', 'Country', 'select', ['United States', 'Canada'])],
+    );
+    expect(results[0]).toMatchObject({ outcome: 'fill', value: { kind: 'option', option: 'United States' } });
+    expect(results[0]).not.toHaveProperty('review');
+  });
+
+  it('turns a path that resolves to null into a check', () => {
+    const results = run([{ id: 'af-1', action: 'fill', path: 'links.github' }], [field('af-1', 'GitHub')]);
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'No profile data' }]);
+  });
+
+  it("ignores the model's option on boolean paths", () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'Yes', path: 'workAuth.needsSponsorship' }],
+      [field('af-1', 'Need sponsorship?', 'radio', ['Yes', 'No'])],
+    );
+    expect(results).toEqual([
+      {
+        id: 'af-1',
+        outcome: 'fill',
+        value: { kind: 'option', option: 'No' },
+        path: 'workAuth.needsSponsorship',
+      },
+    ]);
+  });
+
+  it('maps Yes and No style options on boolean paths', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'Yes, I am', path: 'workAuth.authorizedUS' }],
+      [field('af-1', 'Authorized?', 'select', ['Yes, I am', 'No, I am not'])],
+    );
+    expect(results[0]).toMatchObject({ outcome: 'fill', value: { kind: 'option', option: 'Yes, I am' } });
+  });
+
+  it('checks boolean paths whose options are not Yes or No', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'Maybe', path: 'workAuth.authorizedUS' }],
+      [field('af-1', 'Authorized?', 'select', ['Maybe', 'Later'])],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: "Options don't map to Yes or No" }]);
+  });
+
+  it('checks boolean paths that are unset', () => {
+    const unset: Profile = { ...profile, workAuth: { authorizedUS: null, needsSponsorship: null } };
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'Yes', path: 'workAuth.authorizedUS' }],
+      [field('af-1', 'Authorized?', 'radio', ['Yes', 'No'])],
+      unset,
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'No profile data' }]);
+  });
+
+  it('fills a mismatched option and flags it for review', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'Decline to self identify', path: 'eeo.gender' }],
+      [field('af-1', 'Gender', 'select', ['Male', 'Female', 'Decline to self identify'])],
+    );
+    expect(results).toEqual([
+      {
+        id: 'af-1',
+        outcome: 'fill',
+        value: { kind: 'option', option: 'Decline to self identify' },
+        path: 'eeo.gender',
+        review: 'Model chose "Decline to self identify"',
+      },
+    ]);
+  });
+
+  it('fills an option that contains the profile value without review', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'I prefer not to say', path: 'eeo.gender' }],
+      [field('af-1', 'Gender', 'select', ['Male', 'I prefer not to say'])],
+      { ...profile, eeo: { ...profile.eeo, gender: 'prefer not to say' } },
+    );
+    expect(results[0]).not.toHaveProperty('review');
+  });
+
+  it('drops a multi-choose skill that is not in the profile', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', options: ['Python', 'Rust', 'typescript'], path: 'skills' }],
+      [field('af-1', 'Skills', 'checkboxGroup', ['Python', 'Rust', 'TypeScript'])],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'options', options: ['Python', 'TypeScript'] }, path: 'skills' },
+    ]);
+  });
+
+  it('checks a multi-choose with nothing left', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', options: ['Rust'], path: 'skills' }],
+      [field('af-1', 'Skills', 'checkboxGroup', ['Python', 'Rust'])],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'No profile data' }]);
+  });
+
+  it('gives a single checkbox with a boolean path a check value', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'workAuth.authorizedUS' }],
+      [field('af-1', 'I am authorized', 'checkbox')],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'check', checked: true }, path: 'workAuth.authorizedUS' },
+    ]);
+  });
+
+  it('checks a single checkbox with a non-boolean path', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'address.city' }],
+      [field('af-1', 'I agree', 'checkbox')],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'No profile data' }]);
+  });
+
+  it('accepts question on text and textarea only', () => {
+    const results = run(
+      [
+        { id: 'af-1', action: 'question' },
+        { id: 'af-2', action: 'question' },
+        { id: 'af-3', action: 'question' },
+      ],
+      [field('af-1', 'Why us?', 'textarea'), field('af-2', 'Why?', 'text'), field('af-3', 'Pick', 'select', ['A'])],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'question' },
+      { id: 'af-2', outcome: 'question' },
+      { id: 'af-3', outcome: 'check', reason: 'Not mapped' },
+    ]);
+  });
+
+  it('turns skip into a check with the model reason', () => {
+    const results = run(
+      [
+        { id: 'af-1', action: 'skip', reason: 'No veteran status in profile' },
+        { id: 'af-2', action: 'skip' },
+      ],
+      [field('af-1', 'Veteran'), field('af-2', 'Other')],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'check', reason: 'No veteran status in profile' },
+      { id: 'af-2', outcome: 'check', reason: 'No profile data' },
+    ]);
+  });
+
+  it('marks fields missing from the output as Not mapped', () => {
+    const results = run([{ id: 'af-1', action: 'fill', path: 'address.city' }], [field('af-1', 'City'), field('af-2', 'Zip')]);
+    expect(results[1]).toEqual({ id: 'af-2', outcome: 'check', reason: 'Not mapped' });
+  });
+
+  it.each(['oops', {}, null, { fields: 'x' }])('checks every field for malformed input %j', (raw) => {
+    const results = validateMapping(raw, [field('af-1', 'City'), field('af-2', 'Zip')], profile);
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'check', reason: 'Model reply could not be read' },
+      { id: 'af-2', outcome: 'check', reason: 'Model reply could not be read' },
+    ]);
+  });
+});
+
+describe('buildMappingPrompt', () => {
+  it('includes every field id and label, and the path index', () => {
+    const messages = buildMappingPrompt(
+      [field('af-1', 'City'), field('af-2', 'Gender', 'select', ['Male', 'Female'])],
+      profile,
+    );
+    const text = messages.map((m) => m.content).join('\n');
+    for (const needle of ['af-1', 'City', 'af-2', 'Gender', 'Male', 'address.city', 'fullName', 'skills', 'eeo.gender']) {
+      expect(text).toContain(needle);
+    }
+    expect(text).not.toContain('"work.');
+  });
+});
