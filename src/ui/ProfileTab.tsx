@@ -67,6 +67,7 @@ export function ProfileTab() {
   const [pending, setPending] = useState<Partial<Profile> | null>(null);
   const [importError, setImportError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
+  const latest = useRef<Profile | null>(null);
 
   useEffect(() => {
     void getProfile().then((loaded) => {
@@ -76,6 +77,8 @@ export function ProfileTab() {
   }, []);
 
   if (!profile) return null;
+  // Read after awaits, when the closed-over profile may be stale
+  latest.current = profile;
 
   const commit = (next: Profile) => {
     setProfile(next);
@@ -98,8 +101,12 @@ export function ProfileTab() {
         setImportError(reply.message);
         return;
       }
-      commit(fillEmpty(profile, reply.profile));
-      if (reply.profile.work || reply.profile.education || reply.profile.skills) setPending(reply.profile);
+      commit(fillEmpty(latest.current ?? profile, reply.profile));
+      const lists: Partial<Profile> = {};
+      if (reply.profile.work?.length) lists.work = reply.profile.work;
+      if (reply.profile.education?.length) lists.education = reply.profile.education;
+      if (reply.profile.skills?.length) lists.skills = reply.profile.skills;
+      if (Object.keys(lists).length > 0) setPending(lists);
     } catch (e) {
       setImportError(e instanceof Error ? e.message : String(e));
     }
@@ -107,7 +114,7 @@ export function ProfileTab() {
 
   const replaceLists = () => {
     if (!pending) return;
-    const next = structuredClone(profile);
+    const next = structuredClone(latest.current ?? profile);
     if (pending.work) next.work = pending.work;
     if (pending.education) next.education = pending.education;
     if (pending.skills) {
