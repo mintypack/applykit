@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { send } from '@/lib/messaging';
 import { listResumes } from '@/lib/storage/resumes';
 import type { AutofillReport, Posting, Resume } from '@/lib/types';
+import { AnswerCards } from './AnswerCards';
 import { Remembered } from './Remembered';
 
 interface PageInfo {
@@ -317,20 +318,8 @@ export function ApplyTab() {
             </section>
           )}
 
-          {report.questions.length > 0 && (
-            <section className="section">
-              <h2>Questions</h2>
-              <ul className="list">
-                {report.questions.map((item) => (
-                  <li key={`${item.frameId}:${item.id}`}>
-                    <div>
-                      {item.label}
-                      <small>Drafting comes in a later version</small>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
+          {report.questions.length > 0 && tabId !== undefined && (
+            <AnswerCards tabId={tabId} questions={report.questions} posting={posting} />
           )}
         </>
       )}

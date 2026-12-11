@@ -53,7 +53,8 @@ describe('ApplyTab', () => {
     expect(screen.getByText('Software Engineer I')).toBeTruthy();
     expect(document.querySelector('.tally')?.textContent).toBe('1 filled2 to check1 questions');
     expect(screen.getAllByRole('button', { name: 'Show' })).toHaveLength(1);
-    expect(screen.getByText('Drafting comes in a later version')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Draft' })).toBeTruthy();
+    expect(screen.getByText('No posting captured, so drafts use only your profile and master.')).toBeTruthy();
     expect(screen.getByText('Check the base URL')).toBeTruthy();
   });
 

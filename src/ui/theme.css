@@ -302,3 +302,29 @@ textarea:focus-visible,
 .page .card-title {
   overflow-wrap: anywhere;
 }
+
+.answer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.answer-card textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.count {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.count.over {
+  color: var(--warn);
+}
+
+.status.check {
+  color: var(--warn);
+}

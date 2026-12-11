@@ -1,8 +1,9 @@
 import type { FillOutcome } from '../types';
 import { fillElement } from './fill';
 import { fieldElements } from './frame';
+import { FIELD_NOT_FOUND } from './notFound';
 
-const NOT_FOUND: FillOutcome = { ok: false, reason: 'Field not found, run autofill again' };
+const NOT_FOUND: FillOutcome = { ok: false, reason: FIELD_NOT_FOUND };
 
 // Fills a field from the last run with text the owner chose to insert
 export async function insertIntoField(id: string, text: string): Promise<FillOutcome> {

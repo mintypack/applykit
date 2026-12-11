@@ -101,8 +101,12 @@ function clearReportOnNewPath(tabId: number, url: string): Promise<void> {
   return withReports(async () => {
     const stored = await getStoredReport(tabId);
     if (!stored || new URL(stored.url).pathname === new URL(url).pathname) return;
-    await browser.storage.session.remove(reportKey(tabId));
+    await browser.storage.session.remove([reportKey(tabId), draftsKey(tabId)]);
   });
+}
+
+function draftsKey(tabId: number): string {
+  return `drafts:${tabId}`;
 }
 
 function postingKey(tabId: number): string {
@@ -321,7 +325,7 @@ export default defineBackground(() => {
 
   browser.webNavigation.onCommitted.addListener((details) => {
     if (details.frameId !== 0) return;
-    withReports(() => browser.storage.session.remove(reportKey(details.tabId))).catch((error: unknown) =>
+    withReports(() => browser.storage.session.remove([reportKey(details.tabId), draftsKey(details.tabId)])).catch((error: unknown) =>
       logFailure('could not clear the report', error),
     );
     trackSource(details.tabId, details.url).catch((error: unknown) => logFailure('could not track the job source', error));
@@ -329,7 +333,7 @@ export default defineBackground(() => {
 
   browser.tabs.onRemoved.addListener((tabId) => {
     browser.storage.session
-      .remove([sourceKey(tabId), postingKey(tabId), lockKey(tabId)])
+      .remove([sourceKey(tabId), postingKey(tabId), lockKey(tabId), draftsKey(tabId)])
       .catch((error: unknown) => logFailure('could not clear the tab state', error));
   });
 

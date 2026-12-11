@@ -181,6 +181,30 @@ describe('background', () => {
     await vi.waitFor(async () => expect(await storedReport(5)).toBeUndefined());
   });
 
+  it('drafts are removed with the report', async () => {
+    startBackground(async () => null);
+    await browser.storage.session.set({
+      'report:5': { filled: [], url: 'https://wd5.example.com/apply/step-1' },
+      'drafts:5': { '0:af-1': { text: 'x', draft: 'x', unverified: [] } },
+      'drafts:6': { '0:af-1': { text: 'y', draft: 'y', unverified: [] } },
+    });
+    await fakeBrowser.webNavigation.onHistoryStateUpdated.trigger({
+      tabId: 5,
+      frameId: 0,
+      url: 'https://wd5.example.com/apply/step-2',
+    } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    await vi.waitFor(async () => expect((await browser.storage.session.get('drafts:5'))['drafts:5']).toBeUndefined());
+    expect((await browser.storage.session.get('drafts:6'))['drafts:6']).toBeDefined();
+
+    await browser.storage.session.set({ 'drafts:15': { '0:af-1': { text: 'x', draft: 'x', unverified: [] } } });
+    await fakeBrowser.webNavigation.onCommitted.trigger({
+      tabId: 15,
+      frameId: 0,
+      url: 'https://wd5.example.com/apply/step-3',
+    } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    await vi.waitFor(async () => expect((await browser.storage.session.get('drafts:15'))['drafts:15']).toBeUndefined());
+  });
+
   it('history state update with the same path keeps it', async () => {
     startBackground(async () => null);
     await browser.storage.session.set({ 'report:5': { filled: [], url: 'https://wd5.example.com/apply/step-1?x=1' } });
