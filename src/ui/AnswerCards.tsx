@@ -8,8 +8,9 @@ const SHORTER_NOTE = 'Make it shorter, about half as long';
 const NO_POSTING = 'No posting captured, so drafts use only your profile and master.';
 const RERUN_AUTOFILL = 'Autofill this page again, then insert.';
 
-// What a card keeps between visits: the owner's text, the model's last draft, and its unchecked numbers
+// What a card keeps between visits: the question it answers, the owner's text, the model's last draft, and its unchecked numbers
 interface StoredDraft {
+  question: string;
   text: string;
   draft: string;
   unverified: string[];
@@ -49,14 +50,19 @@ function Card({ tabId, item, stored, onChange }: CardProps) {
   const noteId = `${cardId(item.frameId, item.id)}-note`;
   const textId = `${cardId(item.frameId, item.id)}-text`;
 
+  const typedNote = noteOpen ? note.trim() || null : null;
+
   const make = async (withNote: string | null) => {
     setBusy(true);
     setError(null);
     setInserted(false);
     try {
       const reply: DraftReply = await send('draft:make', { tabId, question: item.label, maxLength: item.maxLength, note: withNote });
-      if (reply.ok) onChange({ text: reply.text, draft: reply.text, unverified: reply.unverified });
-      else setError({ message: reply.message, hint: reply.hint });
+      if (reply.ok) {
+        onChange({ question: item.label, text: reply.text, draft: reply.text, unverified: reply.unverified });
+        setNote('');
+        setNoteOpen(false);
+      } else setError({ message: reply.message, hint: reply.hint });
     } catch (failure) {
       setError({ message: messageOf(failure) });
     } finally {
@@ -96,13 +102,6 @@ function Card({ tabId, item, stored, onChange }: CardProps) {
         {item.label}
         {item.maxLength !== null && <small>{`Limit ${item.maxLength} characters`}</small>}
       </div>
-      {!stored && (
-        <div className="row">
-          <button type="button" className="btn" disabled={busy} onClick={() => void make(null)}>
-            Draft
-          </button>
-        </div>
-      )}
       {stored && (
         <>
           <textarea
@@ -119,29 +118,30 @@ function Card({ tabId, item, stored, onChange }: CardProps) {
           {stored.unverified.length > 0 && (
             <p className="status check">{`Check: ${stored.unverified.join(', ')} are not in your profile or master.`}</p>
           )}
-          <div className="row">
+        </>
+      )}
+      <div className="row">
+        {stored ? (
+          <>
             <button type="button" className="btn primary" disabled={busy || over || stored.text.trim() === ''} onClick={() => void insert()}>
               Insert
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void make(note.trim() || null)}>
+            <button type="button" className="btn" disabled={busy} onClick={() => void make(typedNote)}>
               Regenerate
             </button>
             <button type="button" className="btn" disabled={busy} onClick={() => void make(SHORTER_NOTE)}>
               Shorter
             </button>
-            <button type="button" className="btn quiet" onClick={() => setNoteOpen((open) => !open)}>
-              Add a note
-            </button>
-          </div>
-        </>
-      )}
-      {!stored && (
-        <div className="row">
-          <button type="button" className="btn quiet" onClick={() => setNoteOpen((open) => !open)}>
-            Add a note
+          </>
+        ) : (
+          <button type="button" className="btn" disabled={busy} onClick={() => void make(typedNote)}>
+            Draft
           </button>
-        </div>
-      )}
+        )}
+        <button type="button" className="btn quiet" onClick={() => setNoteOpen((open) => !open)}>
+          Add a note
+        </button>
+      </div>
       {noteOpen && (
         <div className="field">
           <label htmlFor={noteId}>Note for this answer</label>
@@ -166,25 +166,35 @@ interface AnswerCardsProps {
   posting: Posting | null;
 }
 
+// Stored writes run one after another so two quick writes never lose one another's entry
+let writeQueue: Promise<unknown> = Promise.resolve();
+
+function storeDraft(key: string, entry: string, next: StoredDraft): void {
+  const write = async () => {
+    const stored = ((await browser.storage.session.get(key))[key] as StoredDrafts | undefined) ?? {};
+    await browser.storage.session.set({ [key]: { ...stored, [entry]: next } });
+  };
+  writeQueue = writeQueue.then(write, write);
+}
+
 export function AnswerCards({ tabId, questions, posting }: AnswerCardsProps) {
   const [drafts, setDrafts] = useState<StoredDrafts>({});
-  const latest = useRef<StoredDrafts>({});
+  const currentKey = useRef('');
   const key = draftsKey(tabId);
+  currentKey.current = key;
 
   useEffect(() => {
     let alive = true;
-    latest.current = {};
     setDrafts({});
     void browser.storage.session.get(key).then((stored) => {
       if (!alive) return;
-      latest.current = (stored[key] as StoredDrafts | undefined) ?? {};
-      setDrafts(latest.current);
+      const loaded = (stored[key] as StoredDrafts | undefined) ?? {};
+      setDrafts((current) => ({ ...loaded, ...current }));
     });
     // The background removes the drafts with the report, so a removal empties the cards
     const onChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
       const change = changes[key];
       if (area !== 'session' || !change || (change.newValue !== undefined && change.newValue !== null)) return;
-      latest.current = {};
       setDrafts({});
     };
     browser.storage.onChanged.addListener(onChanged);
@@ -194,19 +204,28 @@ export function AnswerCards({ tabId, questions, posting }: AnswerCardsProps) {
     };
   }, [key]);
 
-  const update = (entry: string, next: StoredDraft) => {
-    latest.current = { ...latest.current, [entry]: next };
-    setDrafts(latest.current);
-    void browser.storage.session.set({ [key]: latest.current });
+  // A change is stored under the tab that asked for it; the cards show it only while that tab is still shown
+  const update = (requestKey: string, entry: string, next: StoredDraft) => {
+    storeDraft(requestKey, entry, next);
+    if (currentKey.current === requestKey) setDrafts((current) => ({ ...current, [entry]: next }));
   };
 
   return (
     <section className="section">
       <h2>Questions</h2>
       {posting === null && <p className="meta">{NO_POSTING}</p>}
-      {questions.map((item) => (
-        <Card key={entryKey(item)} tabId={tabId} item={item} stored={drafts[entryKey(item)]} onChange={(next) => update(entryKey(item), next)} />
-      ))}
+      {questions.map((item) => {
+        const stored = drafts[entryKey(item)];
+        return (
+          <Card
+            key={`${tabId}:${entryKey(item)}`}
+            tabId={tabId}
+            item={item}
+            stored={stored?.question === item.label ? stored : undefined}
+            onChange={(next) => update(key, entryKey(item), next)}
+          />
+        );
+      })}
     </section>
   );
 }

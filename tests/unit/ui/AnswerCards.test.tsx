@@ -119,7 +119,7 @@ describe('AnswerCards', () => {
   });
 
   it('drafts are cleared in the panel when the stored drafts are removed', async () => {
-    await browser.storage.session.set({ [`drafts:${TAB_ID}`]: { '0:af-9': { text: 'Kept', draft: 'Kept', unverified: [] } } });
+    await browser.storage.session.set({ [`drafts:${TAB_ID}`]: { '0:af-9': { question: 'Why this role?', text: 'Kept', draft: 'Kept', unverified: [] } } });
     render(<AnswerCards tabId={TAB_ID} questions={[WHY]} posting={POSTING} />);
     expect(await screen.findByDisplayValue('Kept')).toBeTruthy();
     await browser.storage.session.remove(`drafts:${TAB_ID}`);
@@ -177,5 +177,66 @@ describe('AnswerCards', () => {
         note: 'Mention the on-call work',
       }),
     );
+  });
+
+  it('a note added before the first draft is sent by Draft', async () => {
+    const sendSpy = mockSend({ 'draft:make': draftReply('A short answer.') });
+    render(<AnswerCards tabId={TAB_ID} questions={[WHY]} posting={POSTING} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a note' }));
+    fireEvent.change(screen.getByLabelText('Note for this answer'), { target: { value: 'Lead with the migration' } });
+    await draftWhy();
+    expect(sendSpy).toHaveBeenCalledWith('draft:make', {
+      tabId: TAB_ID,
+      question: 'Why this role?',
+      maxLength: 100,
+      note: 'Lead with the migration',
+    });
+  });
+
+  it('the note is one-off: cleared after a draft and not sent while the field is closed', async () => {
+    const sendSpy = mockSend({ 'draft:make': draftReply('A short answer.') });
+    render(<AnswerCards tabId={TAB_ID} questions={[WHY]} posting={POSTING} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a note' }));
+    fireEvent.change(screen.getByLabelText('Note for this answer'), { target: { value: 'Once only' } });
+    await draftWhy();
+    expect(screen.queryByLabelText('Note for this answer')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(2));
+    expect(sendSpy).toHaveBeenLastCalledWith('draft:make', { tabId: TAB_ID, question: 'Why this role?', maxLength: 100, note: null });
+  });
+
+  it('a stored draft for a different question is ignored', async () => {
+    await browser.storage.session.set({
+      [`drafts:${TAB_ID}`]: { '0:af-9': { question: 'Something else?', text: 'Old', draft: 'Old', unverified: [] } },
+    });
+    render(<AnswerCards tabId={TAB_ID} questions={[WHY]} posting={POSTING} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Draft' })).toBeTruthy());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByDisplayValue('Old')).toBeNull();
+  });
+
+  it('a reply that arrives after switching tabs is stored for the tab that asked', async () => {
+    let finish: (reply: unknown) => void = () => undefined;
+    vi.spyOn(messaging, 'send').mockImplementation(
+      (() => new Promise((resolve) => (finish = resolve))) as unknown as typeof messaging.send,
+    );
+    await browser.storage.session.set({
+      'drafts:6': { '0:af-9': { question: 'Why this role?', text: 'Tab six draft', draft: 'Tab six draft', unverified: [] } },
+    });
+    const view = render(<AnswerCards tabId={TAB_ID} questions={[WHY]} posting={POSTING} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Draft' }));
+
+    view.rerender(<AnswerCards tabId={6} questions={[WHY]} posting={POSTING} />);
+    expect(await screen.findByDisplayValue('Tab six draft')).toBeTruthy();
+    finish(draftReply('Tab five draft'));
+
+    await waitFor(async () => {
+      const first = (await browser.storage.session.get(`drafts:${TAB_ID}`))[`drafts:${TAB_ID}`] as Record<string, { text: string }>;
+      expect(first['0:af-9']?.text).toBe('Tab five draft');
+    });
+    expect(screen.queryByDisplayValue('Tab five draft')).toBeNull();
+    expect(screen.getByDisplayValue('Tab six draft')).toBeTruthy();
+    const second = (await browser.storage.session.get('drafts:6'))['drafts:6'] as Record<string, { text: string }>;
+    expect(second['0:af-9']?.text).toBe('Tab six draft');
   });
 });
