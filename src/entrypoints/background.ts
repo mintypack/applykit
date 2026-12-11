@@ -217,7 +217,8 @@ async function insertQuestion(tabId: number, frameId: number, id: string, text: 
   const question = (await getStoredReport(tabId))?.questions.find((q) => q.frameId === frameId && q.id === id);
   if (!question) throw new Error('The last run has no such question');
   const drafts = (await browser.storage.session.get(draftsKey(tabId)))[draftsKey(tabId)] as Record<string, { draft: string }> | undefined;
-  const draft = drafts?.[`${frameId}:${id}`]?.draft ?? text;
+  const draft = drafts?.[`${frameId}:${id}`]?.draft;
+  if (draft === undefined) throw new Error('The panel has no stored draft for this question');
   return insertDraft({ tabId, frameId, id, question: question.label, text, draft });
 }
 

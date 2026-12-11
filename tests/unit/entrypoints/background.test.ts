@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { browser, type Browser } from 'wxt/browser';
 import background from '../../../src/entrypoints/background';
@@ -823,5 +823,31 @@ describe('style notes and merging', () => {
       message: 'A note can be at most 200 characters',
     });
     expect(chatJson).not.toHaveBeenCalled();
+  });
+});
+
+describe('e2e insert hook', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+    vi.stubEnv('MODE', 'e2e');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    globalThis.applykitTest = undefined;
+  });
+
+  it('a question with no stored draft is an error, not an insert', async () => {
+    const tab = await browser.tabs.create({ url: 'https://jobs.example.com/apply' });
+    const question = { frameId: 0, id: 'af-1', label: 'Why us?', section: '', maxLength: null };
+    await browser.storage.session.set({ [`report:${tab.id}`]: { filled: [], toCheck: [], questions: [question], url: 'https://jobs.example.com/apply' } });
+    const sent: string[] = [];
+    startBackground(async (_tabId, message) => {
+      sent.push(message.type);
+      return { ok: true };
+    });
+    await expect(globalThis.applykitTest?.insert(tab.id ?? 0, 0, 'af-1', 'Because.')).rejects.toThrow('no stored draft');
+    expect(sent).toEqual([]);
   });
 });
