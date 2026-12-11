@@ -324,6 +324,16 @@ describe('Terms checkbox', () => {
     expect(report.filled).toEqual([]);
   });
 
+  it.each(['I agree to receive texts, see Privacy Policy', 'I agree to receive marketing emails and accept the Terms'])(
+    'does not tick the marketing consent "%s"',
+    async (label) => {
+      document.body.innerHTML = `<form><input type="checkbox" id="mk"><label for="mk">${label}</label></form>`;
+      const report = await prepare();
+      expect(el<HTMLInputElement>('#mk').checked).toBe(false);
+      expect(report.filled).toEqual([]);
+    },
+  );
+
   it('synthetic, not Workday markup: a box whose label wraps it is left for the owner', async () => {
     document.body.innerHTML = `<form><label><input type="checkbox" name="privacy" value="yes" /> I agree to the privacy policy</label></form>`;
     const report = await prepare();
