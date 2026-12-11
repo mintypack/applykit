@@ -2,9 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import {
   addNote,
+  deleteAnswer,
+  deleteNote,
   getMemory,
   pushRemembered,
   undoRemembered,
+  updateAnswer,
+  updateNote,
   upsertAnswer,
 } from '../../../src/lib/storage/memory';
 import type { MemoryNote, SavedAnswer } from '../../../src/lib/types';
@@ -93,9 +97,63 @@ describe('memory storage', () => {
     expect((await getMemory()).notes).toEqual([old]);
   });
 
-  it('undo of an unknown id does nothing, and an entry undoes once', async () => {
+  it('undo of an unknown id does nothing', async () => {
     await addNote('keep', 'manual');
     await undoRemembered('missing');
     expect((await getMemory()).notes).toHaveLength(1);
+  });
+
+  it('an entry undoes once and leaves the list', async () => {
+    const note = await addNote('keep', 'manual');
+    const entry = await pushRemembered({ text: 'n', undo: { kind: 'note', id: note.id } });
+    await undoRemembered(entry.undoId);
+    await addNote('later', 'manual');
+    await undoRemembered(entry.undoId);
+    expect((await getMemory()).notes.map((n) => n.text)).toEqual(['later']);
+    const list = (await fakeBrowser.storage.session.get('remembered')).remembered as unknown[];
+    expect(list).toHaveLength(0);
+  });
+
+  it('undo of an answer edited later leaves the edit', async () => {
+    const previous = await upsertAnswer(answer('a', 'auto'));
+    const entry = await pushRemembered({ text: 'a', undo: { kind: 'answer', key: 'a', previous } });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const saved = (await getMemory()).answers[0] as SavedAnswer;
+    await updateAnswer(saved.id, 'my edit');
+    await undoRemembered(entry.undoId);
+    expect((await getMemory()).answers.map((a) => a.answer)).toEqual(['my edit']);
+    const list = (await fakeBrowser.storage.session.get('remembered')).remembered as unknown[];
+    expect(list).toHaveLength(0);
+  });
+
+  it('undo of a merge keeps notes added after it', async () => {
+    const old: MemoryNote = { id: 'o', text: 'old', source: 'style', at: 1 };
+    const merge = await pushRemembered({ text: 'm', undo: { kind: 'merge', previousNotes: [old] } });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await addNote('after', 'manual');
+    await undoRemembered(merge.undoId);
+    expect((await getMemory()).notes.map((n) => n.text)).toEqual(['old', 'after']);
+  });
+
+  it('note of exactly 200 characters is accepted and ids differ per push', async () => {
+    await expect(addNote('x'.repeat(200), 'manual')).resolves.toBeTruthy();
+    const a = await pushRemembered({ text: 'a', undo: { kind: 'note', id: 'x' } });
+    const b = await pushRemembered({ text: 'b', undo: { kind: 'note', id: 'x' } });
+    expect(a.undoId).not.toBe(b.undoId);
+  });
+
+  it('update and delete helpers change only their own item', async () => {
+    const n1 = await addNote('one', 'manual');
+    await addNote('two', 'manual');
+    await updateNote(n1.id, 'uno');
+    await upsertAnswer(answer('k', 'v'));
+    const saved = (await getMemory()).answers[0] as SavedAnswer;
+    await updateAnswer(saved.id, 'w');
+    expect((await getMemory()).answers[0]?.answer).toBe('w');
+    await deleteAnswer(saved.id);
+    await deleteNote(n1.id);
+    const memory = await getMemory();
+    expect(memory.answers).toHaveLength(0);
+    expect(memory.notes.map((n) => n.text)).toEqual(['two']);
   });
 });

@@ -7,7 +7,10 @@ import { SettingsTab } from '../../../src/ui/SettingsTab';
 
 describe('SettingsTab', () => {
   beforeEach(() => fakeBrowser.reset());
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
 
   it('renders with defaults', async () => {
     render(<SettingsTab />);
@@ -43,6 +46,37 @@ describe('SettingsTab', () => {
     expect(await screen.findByText('Likes plain words')).toBeTruthy();
     expect(screen.getByText('Why us?')).toBeTruthy();
     expect(screen.getByText('Good fit')).toBeTruthy();
+  });
+
+  it('MemorySection sends edits and deletes as messages and shows a failure', async () => {
+    await fakeBrowser.storage.local.set({
+      memory: { notes: [{ id: 'n1', text: 'Likes plain words', source: 'manual', at: 1 }], answers: [] },
+    });
+    const sent = vi.spyOn(browser.runtime, 'sendMessage').mockImplementation(async () => ({ ok: false, message: 'Nope' }));
+    render(<SettingsTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Nope')).toBeTruthy();
+    expect(sent).toHaveBeenCalledWith({ type: 'memory:deleteNote', id: 'n1' });
+    expect(((await fakeBrowser.storage.local.get('memory')).memory as { notes: unknown[] }).notes).toHaveLength(1);
+  });
+
+  it('MemorySection shows an error when the send fails', async () => {
+    await fakeBrowser.storage.local.set({
+      memory: { notes: [{ id: 'n1', text: 'Likes plain words', source: 'manual', at: 1 }], answers: [] },
+    });
+    vi.spyOn(browser.runtime, 'sendMessage').mockRejectedValue(new Error('No background'));
+    render(<SettingsTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('No background')).toBeTruthy();
+  });
+
+  it('MemorySection refreshes when memory changes in storage', async () => {
+    render(<SettingsTab />);
+    expect(await screen.findByText('No notes yet.')).toBeTruthy();
+    await fakeBrowser.storage.local.set({
+      memory: { notes: [{ id: 'n9', text: 'Learned in background', source: 'style', at: 1 }], answers: [] },
+    });
+    expect(await screen.findByText('Learned in background')).toBeTruthy();
   });
 
   it('masks the API key', async () => {

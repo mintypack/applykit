@@ -4,12 +4,12 @@ import { LlmError, testConnection } from '@/lib/llm/client';
 import { mapWithLlm } from '@/lib/autofill/mapping';
 import { runInTab } from '@/lib/autofill/dispatch';
 import { detectSource } from '@/lib/autofill/source';
-import { addNote } from '@/lib/storage/memory';
+import { addNote, deleteAnswer, deleteNote, updateAnswer, updateNote } from '@/lib/storage/memory';
 import { getProfile } from '@/lib/storage/profile';
 import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/resumes';
 import { getSettings } from '@/lib/storage/settings';
 import { keepAlive } from '@/lib/keepAlive';
-import type { AutofillReport, MsgType } from '@/lib/types';
+import type { AutofillReport, MemoryReply, MsgType } from '@/lib/types';
 
 declare global {
   // Set only in e2e builds
@@ -117,6 +117,16 @@ async function logged<T>(context: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
+// Runs a memory write and turns a rejection into a reply the panel can show
+async function memoryWrite(write: () => Promise<unknown>): Promise<MemoryReply> {
+  try {
+    await write();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 const inFlight = new Map<number, Promise<AutofillReport>>();
 
 // A second run on a tab that is already running shares the first run
@@ -146,14 +156,11 @@ export default defineBackground(() => {
           return { ok: false, message: error instanceof Error ? error.message : String(error) };
         }
       },
-      'memory:addNote': async ({ text, source }) => {
-        try {
-          await addNote(text, source);
-          return { ok: true };
-        } catch (error) {
-          return { ok: false, message: error instanceof Error ? error.message : String(error) };
-        }
-      },
+      'memory:addNote': ({ text, source }) => memoryWrite(() => addNote(text, source)),
+      'memory:updateNote': ({ id, text }) => memoryWrite(() => updateNote(id, text)),
+      'memory:deleteNote': ({ id }) => memoryWrite(() => deleteNote(id)),
+      'memory:saveAnswer': ({ id, answer }) => memoryWrite(() => updateAnswer(id, answer)),
+      'memory:deleteAnswer': ({ id }) => memoryWrite(() => deleteAnswer(id)),
       'resume:pdf': ({ resumeId }) => logged('resume:pdf failed', () => getResumePdfWire(resumeId)),
       'autofill:run': ({ tabId, resumeId }) => logged('autofill:run failed', () => runAutofillOnce(tabId, resumeId)),
       'autofill:show': ({ tabId, frameId, id }) =>

@@ -85,6 +85,43 @@ describe('background', () => {
     expect(stored.notes.map((n) => n.text)).toEqual(['Likes plain answers']);
   });
 
+  it('panel memory messages edit and delete, and reply with rejection messages', async () => {
+    const listener = startBackground(async () => null);
+    await call(listener, { type: 'memory:addNote', text: 'one', source: 'manual' });
+    const read = async () =>
+      (await fakeBrowser.storage.local.get('memory')).memory as { notes: { id: string; text: string }[]; answers: { id: string; answer: string }[] };
+    const noteId = (await read()).notes[0]?.id;
+    expect(await call(listener, { type: 'memory:updateNote', id: noteId, text: 'uno' })).toEqual({ ok: true });
+    expect((await read()).notes[0]?.text).toBe('uno');
+    expect(await call(listener, { type: 'memory:updateNote', id: noteId, text: 'x'.repeat(201) })).toEqual({
+      ok: false,
+      message: 'A note can be at most 200 characters',
+    });
+    await fakeBrowser.storage.local.set({
+      memory: { notes: (await read()).notes, answers: [{ id: 'a1', question: 'Q', section: '', key: 'k', answer: 'v', at: 1 }] },
+    });
+    expect(await call(listener, { type: 'memory:saveAnswer', id: 'a1', answer: 'w' })).toEqual({ ok: true });
+    expect((await read()).answers[0]?.answer).toBe('w');
+    expect(await call(listener, { type: 'memory:deleteAnswer', id: 'a1' })).toEqual({ ok: true });
+    expect(await call(listener, { type: 'memory:deleteNote', id: noteId })).toEqual({ ok: true });
+    const memory = await read();
+    expect(memory.answers).toHaveLength(0);
+    expect(memory.notes).toHaveLength(0);
+  });
+
+  it('memory write messages are refused from a page', async () => {
+    const listener = startBackground(async () => null);
+    const pageSender = { id: browser.runtime.id, url: 'https://jobs.example.com/apply', tab: { id: 3 } };
+    for (const msg of [
+      { type: 'memory:updateNote', id: 'x', text: 'y' },
+      { type: 'memory:deleteNote', id: 'x' },
+      { type: 'memory:saveAnswer', id: 'x', answer: 'y' },
+      { type: 'memory:deleteAnswer', id: 'x' },
+    ]) {
+      expect(await call(listener, msg, pageSender)).toEqual({ __error: 'Not allowed from a page' });
+    }
+  });
+
   it('rejects a content script sender for panel-only messages', async () => {
     const listener = startBackground(async () => emptyPrepare());
     const pageSender = { id: browser.runtime.id, url: 'https://jobs.example.com/apply', tab: { id: 3 } };

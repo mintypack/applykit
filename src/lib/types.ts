@@ -179,6 +179,8 @@ export type DraftReply = { ok: true; text: string; unverified: string[] } | { ok
 
 export type TestResult = { ok: true; model: string } | { ok: false; message: string; hint?: string };
 
+export type MemoryReply = { ok: true } | { ok: false; message: string };
+
 // [request payload without `type`, reply]
 export interface MessageMap {
   'llm:test': [object, TestResult];
@@ -192,7 +194,11 @@ export interface MessageMap {
   'frame:insert': [{ id: string; text: string }, FillOutcome];
   'memory:learnAnswer': [{ frameId: number; id: string; answer: string }, null];
   'memory:undo': [{ undoId: string }, null];
-  'memory:addNote': [{ text: string; source: 'manual' }, { ok: true } | { ok: false; message: string }];
+  'memory:addNote': [{ text: string; source: 'manual' }, MemoryReply];
+  'memory:updateNote': [{ id: string; text: string }, MemoryReply];
+  'memory:deleteNote': [{ id: string }, MemoryReply];
+  'memory:saveAnswer': [{ id: string; answer: string }, MemoryReply];
+  'memory:deleteAnswer': [{ id: string }, MemoryReply];
   'page:text': [object, { title: string; text: string }];
   'posting:capture': [{ tabId: number; force: boolean }, Posting | null];
   'posting:paste': [{ tabId: number; text: string }, Posting];

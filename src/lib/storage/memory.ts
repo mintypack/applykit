@@ -10,6 +10,7 @@ const MAX_REMEMBERED = 20;
 
 export const MEMORY_FULL = 'Memory is full';
 
+// Writes run only in the background, so this queue covers every writer; the panel reads and sends messages.
 // Writes run one after another so each read-modify-write sees the previous write
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -75,6 +76,15 @@ export function upsertAnswer(answer: Omit<SavedAnswer, 'id' | 'at'>): Promise<Sa
   });
 }
 
+// Changes the text of an existing answer in place and stamps it as edited now
+export function updateAnswer(id: string, text: string): Promise<void> {
+  return serialised(async () => {
+    const memory = await getMemory();
+    const answers = memory.answers.map((a) => (a.id === id ? { ...a, answer: text, at: Date.now() } : a));
+    await saveMemory({ ...memory, answers });
+  });
+}
+
 export function deleteAnswer(id: string): Promise<void> {
   return serialised(async () => {
     const memory = await getMemory();
@@ -100,12 +110,17 @@ export function undoRemembered(undoId: string): Promise<void> {
     const memory = await getMemory();
     const { undo } = entry;
     if (undo.kind === 'answer') {
-      const others = memory.answers.filter((a) => a.key !== undo.key);
-      await saveMemory({ ...memory, answers: undo.previous ? [...others, undo.previous] : others });
+      // An answer changed after this entry was made is left alone
+      const current = memory.answers.find((a) => a.key === undo.key);
+      if (!current || current.at <= entry.at) {
+        const others = memory.answers.filter((a) => a.key !== undo.key);
+        await saveMemory({ ...memory, answers: undo.previous ? [...others, undo.previous] : others });
+      }
     } else if (undo.kind === 'note') {
       await saveMemory({ ...memory, notes: memory.notes.filter((n) => n.id !== undo.id) });
     } else {
-      await saveMemory({ ...memory, notes: undo.previousNotes });
+      const later = memory.notes.filter((n) => n.at > entry.at);
+      await saveMemory({ ...memory, notes: [...undo.previousNotes, ...later] });
     }
     await browser.storage.session.set({ [REMEMBERED_KEY]: list.filter((e) => e.undoId !== undoId) });
   });
