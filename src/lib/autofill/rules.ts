@@ -14,7 +14,7 @@ const CHOICE_KINDS: FieldKind[] = ['select', 'radio', 'combobox'];
 // Labels about someone or something other than the applicant
 const NOT_THE_APPLICANT = /\b(birth|citizenship|extension|alternate|alternative|secondary|country code|phone code|dial(ing)? code|type|cover letter|employers?|compan(y|ies)|references?|referr\w*|supervisors?|managers?|school|emergency|spouse|relative)\b/;
 // Sections that collect someone else's contact details
-const OTHER_PERSON_SECTION = /reference|emergency/i;
+export const OTHER_PERSON_SECTION = /reference|emergency/i;
 const MAX_RULE_LABEL_WORDS = 6;
 const HOW_DID_YOU_HEAR = /how did you (hear|find|learn) about|where did you (hear|find|learn) about|how did you hear/i;
 
@@ -51,15 +51,25 @@ function matchJobSource(field: ScannedField, profile: Profile): { value: FillVal
   return option === null ? null : { value: { kind: 'option', option }, path: 'jobSource' };
 }
 
-export function matchRule(field: ScannedField, profile: Profile): { value: FillValue; path: string } | null {
-  if (HOW_DID_YOU_HEAR.test(field.label) && TEXT_AND_CHOICE_KINDS.includes(field.kind) && !OTHER_PERSON_SECTION.test(field.section)) {
-    return matchJobSource(field, profile);
-  }
+// The rule that would apply to a label, or null when a guard sends the field to the model
+function findRule(field: { label: string; section: string; kind?: FieldKind }): Rule | null {
   const label = field.label.toLowerCase();
   // Questions and long labels go to the model, since a contact word in them rarely asks for the contact itself
   if (label.includes('?') || label.split(/\s+/).length > MAX_RULE_LABEL_WORDS) return null;
   if (NOT_THE_APPLICANT.test(label) || OTHER_PERSON_SECTION.test(field.section)) return null;
-  const rule = RULES.find((r) => (r.kinds ?? TEXT_AND_CHOICE_KINDS).includes(field.kind) && r.test.test(label));
+  return RULES.find((r) => (field.kind === undefined || (r.kinds ?? TEXT_AND_CHOICE_KINDS).includes(field.kind)) && r.test.test(label)) ?? null;
+}
+
+// True when a rule regex would claim the field, ignoring kind and the how-did-you-hear rule
+export function matchesAnyRule(field: { label: string; section: string }): boolean {
+  return findRule(field) !== null;
+}
+
+export function matchRule(field: ScannedField, profile: Profile): { value: FillValue; path: string } | null {
+  if (HOW_DID_YOU_HEAR.test(field.label) && TEXT_AND_CHOICE_KINDS.includes(field.kind) && !OTHER_PERSON_SECTION.test(field.section)) {
+    return matchJobSource(field, profile);
+  }
+  const rule = findRule(field);
   if (!rule) return null;
   if (rule.path === 'resume') return { value: { kind: 'resume' }, path: rule.path };
 

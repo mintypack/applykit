@@ -4,7 +4,7 @@ import { LlmError, testConnection } from '@/lib/llm/client';
 import { mapWithLlm } from '@/lib/autofill/mapping';
 import { runInTab } from '@/lib/autofill/dispatch';
 import { detectSource } from '@/lib/autofill/source';
-import { addNote, deleteAnswer, deleteNote, updateAnswer, updateNote } from '@/lib/storage/memory';
+import { addNote, deleteAnswer, deleteNote, getMemory, updateAnswer, updateNote } from '@/lib/storage/memory';
 import { getProfile } from '@/lib/storage/profile';
 import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/resumes';
 import { getSettings } from '@/lib/storage/settings';
@@ -92,6 +92,7 @@ async function runAutofill(tabId: number, resumeId: string | null): Promise<Auto
     prepare: (frameId) => sendToFrame(tabId, frameId, 'frame:prepare', { profile: runProfile, resumeId: resolvedResumeId, frameId }),
     apply: (frameId, results) => sendToFrame(tabId, frameId, 'frame:apply', { results }),
     inject: (frameId) => injectContentScript(tabId, frameId),
+    savedAnswers: () => getMemory().then((memory) => memory.answers),
     map: (fields) => keepAlive(mapWithLlm(settings, fields, runProfile)),
     log: (message, error) => logFailure(message, error),
   });

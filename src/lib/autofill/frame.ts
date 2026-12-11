@@ -151,7 +151,7 @@ export async function applyMapping(results: MappingResult[]): Promise<FrameRepor
     } else if (result.outcome === 'check') {
       report.toCheck.push({ id: field.id, label: field.label, reason: result.reason });
     } else {
-      const filled = await fillAndRecord(field, result.value, 'llm', report);
+      const filled = await fillAndRecord(field, result.value, result.source ?? 'llm', report);
       if (filled && result.review) report.toCheck.push({ id: field.id, label: field.label, reason: result.review });
     }
   }

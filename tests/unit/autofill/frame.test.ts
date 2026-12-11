@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyMapping, prepareFrame } from '../../../src/lib/autofill/frame';
+import { matchSavedAnswer, savedKey } from '../../../src/lib/autofill/savedAnswers';
 import { scanFields } from '../../../src/lib/autofill/scan';
 import { EMPTY_PROFILE } from '../../../src/lib/storage/profile';
 import type { Profile, ResumePdfWire } from '../../../src/lib/types';
@@ -156,6 +157,41 @@ describe('prepareFrame with lazy dropdowns', () => {
     expect(report.filled).toEqual([]);
     expect(pending).toEqual([]);
     expect(button.textContent).toBe('Ohio');
+  });
+});
+
+describe('saved answers in the frame pipeline', () => {
+  const office = 'Which office do you prefer';
+
+  it('saved answer fills a lazy dropdown option', async () => {
+    document.body.innerHTML = `
+      <label for="office">${office}</label>
+      <button id="office" type="button" aria-haspopup="listbox" aria-controls="office-list"></button>
+      <ul id="office-list" role="listbox"></ul>`;
+    const button = document.querySelector<HTMLButtonElement>('#office') as HTMLButtonElement;
+    const list = document.querySelector<HTMLElement>('#office-list') as HTMLElement;
+    button.addEventListener('click', () => {
+      list.innerHTML = '<li role="option">Austin</li><li role="option">Denver</li>';
+    });
+    button.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') list.innerHTML = '';
+    });
+    const { pending } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+    expect(pending).toHaveLength(1);
+    const saved = [{ id: 'a', question: office, section: '', key: savedKey(office, ''), answer: 'denver', at: 0 }];
+    const [only] = pending;
+    expect(only && matchSavedAnswer(only, saved)).toEqual({ kind: 'option', option: 'Denver' });
+  });
+
+  it("a saved answer never overrides the tab's source", async () => {
+    document.body.innerHTML = `
+      <label for="src">How did you hear about us</label>
+      <select id="src"><option value="">Select</option><option>LinkedIn</option><option>Referral</option></select>`;
+    const withSource: Profile = { ...profile, jobSource: 'LinkedIn' };
+    const { report, pending } = await prepareFrame({ profile: withSource, resumeId: null, getResume: async () => null, scanOptions });
+    expect(report.filled).toEqual([expect.objectContaining({ label: 'How did you hear about us', source: 'rule' })]);
+    expect(pending).toEqual([]);
+    expect((document.querySelector('#src') as HTMLSelectElement).value).toBe('LinkedIn');
   });
 });
 

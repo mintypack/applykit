@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runInTab, type DispatchDeps } from '../../../src/lib/autofill/dispatch';
+import { savedKey } from '../../../src/lib/autofill/savedAnswers';
 import { LlmError } from '../../../src/lib/llm/client';
-import type { FrameReport, MappingResult, PrepareResult, ScannedField } from '../../../src/lib/types';
+import type { FrameReport, MappingResult, PrepareResult, SavedAnswer, ScannedField } from '../../../src/lib/types';
 
 const NO_RECEIVER = 'Could not establish connection. Receiving end does not exist.';
 
@@ -29,6 +30,7 @@ function makeDeps(overrides: Partial<DispatchDeps> = {}): DispatchDeps {
       filled: results.map((r) => ({ id: r.id, label: r.id, source: 'llm' as const })),
     }),
     inject: async () => undefined,
+    savedAnswers: async () => [],
     map: async (fields) =>
       fields.map((f): MappingResult => ({ id: f.id, outcome: 'fill', value: { kind: 'text', text: 'v' }, path: 'firstName' })),
     ...overrides,
@@ -265,5 +267,79 @@ describe('runInTab', () => {
     await runInTab(makeDeps({ log, apply, map, frames, prepare }));
     expect(log).toHaveBeenCalledWith(expect.stringContaining('af-1'), null);
     expect(apply.mock.calls[0]?.[1]).toEqual([{ id: 'af-1', outcome: 'check', reason: 'y' }]);
+  });
+});
+
+describe('runInTab with saved answers', () => {
+  const question = 'Are you open to relocation?';
+  const saved: SavedAnswer = {
+    id: 'a1',
+    question,
+    section: '',
+    key: savedKey(question, ''),
+    answer: 'Yes',
+    at: 0,
+  };
+
+  it('saved answers fill matching pending fields and the model sees the rest', async () => {
+    const prepare = vi.fn(async () => prepared([field('af-1', question), field('af-2', 'Favorite color')]));
+    const apply = vi.fn(async (_frameId: number, results: MappingResult[]) => ({
+      ...emptyReport(),
+      filled: results.map((r) => ({ id: r.id, label: r.id, source: r.outcome === 'fill' && r.source === 'saved' ? ('saved' as const) : ('llm' as const) })),
+    }));
+    const map = vi.fn(async (fields: ScannedField[]) =>
+      fields.map((f): MappingResult => ({ id: f.id, outcome: 'fill', value: { kind: 'text', text: 'blue' }, path: 'x' })),
+    );
+    const report = await runInTab(
+      makeDeps({ frames: async () => [{ frameId: 0, url: 'https://a.test/' }], prepare, apply, map, savedAnswers: async () => [saved] }),
+    );
+    expect(map.mock.calls[0]?.[0].map((f) => f.id)).toEqual(['0:af-2']);
+    expect(apply).toHaveBeenCalledWith(0, [
+      { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'Yes' }, path: 'saved', source: 'saved' },
+      expect.objectContaining({ id: 'af-2' }),
+    ]);
+    expect(report.filled).toContainEqual({ id: 'af-1', label: 'af-1', source: 'saved', frameId: 0 });
+  });
+
+  it('the model is not called when saved answers cover every pending field', async () => {
+    const map = vi.fn(makeDeps().map);
+    await runInTab(
+      makeDeps({
+        frames: async () => [{ frameId: 0, url: 'https://a.test/' }],
+        prepare: async () => prepared([field('af-1', question)]),
+        map,
+        savedAnswers: async () => [saved],
+      }),
+    );
+    expect(map).not.toHaveBeenCalled();
+  });
+
+  it('saved answers are not sent to frames', async () => {
+    const seen: unknown[][] = [];
+    const prepare = async (...args: unknown[]) => {
+      seen.push(args);
+      return prepared([]);
+    };
+    await runInTab(makeDeps({ prepare, savedAnswers: async () => [saved] }));
+    expect(seen).toHaveLength(2);
+    for (const args of seen) expect(args).toHaveLength(1);
+  });
+
+  it('a failing memory read leaves everything to the model', async () => {
+    const map = vi.fn(makeDeps().map);
+    const log = vi.fn();
+    await runInTab(
+      makeDeps({
+        frames: async () => [{ frameId: 0, url: 'https://a.test/' }],
+        prepare: async () => prepared([field('af-1', question)]),
+        map,
+        log,
+        savedAnswers: async () => {
+          throw new Error('storage down');
+        },
+      }),
+    );
+    expect(map).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith('saved answers unavailable', expect.any(Error));
   });
 });

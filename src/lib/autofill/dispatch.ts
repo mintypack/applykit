@@ -9,14 +9,17 @@ import type {
   MappingResult,
   PrepareResult,
   QuestionItem,
+  SavedAnswer,
   ScannedField,
 } from '../types';
+import { matchSavedAnswer } from './savedAnswers';
 
 export interface DispatchDeps {
   frames(): Promise<{ frameId: number; url: string }[]>;
   prepare(frameId: number): Promise<PrepareResult | null>;
   apply(frameId: number, results: MappingResult[]): Promise<FrameReport>;
   inject(frameId: number): Promise<void>;
+  savedAnswers(): Promise<SavedAnswer[]>;
   map(fields: ScannedField[]): Promise<MappingResult[]>;
   log?(message: string, error: unknown): void;
 }
@@ -104,7 +107,27 @@ export async function runInTab(deps: DispatchDeps): Promise<AutofillReport> {
     if (result) prepared.push({ frameId, ...result });
   }
 
-  const pendingFields = prepared.flatMap(({ frameId, pending }) => pending.map((f) => ({ ...f, id: `${frameId}:${f.id}` })));
+  let answers: SavedAnswer[] = [];
+  try {
+    answers = await deps.savedAnswers();
+  } catch (error) {
+    deps.log?.('saved answers unavailable', error);
+  }
+
+  // Saved answers fill the pending fields they match; only the rest goes to the model
+  const resultsByFrame = new Map<number, MappingResult[]>();
+  const pendingFields: ScannedField[] = [];
+  for (const { frameId, pending } of prepared) {
+    for (const f of pending) {
+      const value = matchSavedAnswer(f, answers);
+      if (value) {
+        const saved: MappingResult = { id: f.id, outcome: 'fill', value, path: 'saved', source: 'saved' };
+        resultsByFrame.set(frameId, [...(resultsByFrame.get(frameId) ?? []), saved]);
+      } else {
+        pendingFields.push({ ...f, id: `${frameId}:${f.id}` });
+      }
+    }
+  }
   const errors: ErrorLine[] = [];
   let results: MappingResult[] = [];
   if (pendingFields.length > 0) {
@@ -117,7 +140,6 @@ export async function runInTab(deps: DispatchDeps): Promise<AutofillReport> {
     }
   }
 
-  const resultsByFrame = new Map<number, MappingResult[]>();
   for (const result of results) {
     const split = splitPrefixed(result.id);
     if (!split) {

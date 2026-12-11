@@ -97,14 +97,14 @@ export type FillValue =
   | { kind: 'resume' };
 
 export type MappingResult =
-  | { id: string; outcome: 'fill'; value: FillValue; path: string; review?: string } // review: filled, but listed for the user to look at
+  | { id: string; outcome: 'fill'; value: FillValue; path: string; review?: string; source?: 'saved' } // review: filled, but listed for the user to look at
   | { id: string; outcome: 'question' }
   | { id: string; outcome: 'check'; reason: string };
 
 export interface FilledField {
   id: string;
   label: string;
-  source: 'rule' | 'llm';
+  source: 'rule' | 'llm' | 'saved';
 }
 export interface CheckItem {
   id: string;
