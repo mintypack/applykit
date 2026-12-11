@@ -7,6 +7,7 @@ export default defineConfig({
     name: 'Applykit',
     permissions: ['storage', 'sidePanel', 'webNavigation', 'scripting', 'tabs'],
     host_permissions: ['<all_urls>'],
+    action: { default_title: 'Open Applykit' },
     commands: {
       autofill: {
         suggested_key: { default: 'Alt+Shift+F' },

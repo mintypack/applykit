@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "check": "wxt prepare && tsc --noEmit && eslint . && vitest run",
+    "check": "wxt build && tsc --noEmit && eslint . && vitest run",
     "build": "wxt build",
     "test:e2e": "wxt build --mode e2e && playwright test"
   },
