@@ -12,7 +12,7 @@ interface CardDrawerProps {
 }
 
 function datesLine(app: Application): string {
-  if (app.appliedDate === null) return `Saved ${formatShortDate(app.statusDate)}`;
+  if (app.appliedDate === null) return `${app.status} ${formatShortDate(app.statusDate)}`;
   const applied = `Applied ${formatShortDate(app.appliedDate)}`;
   return app.appliedDate === app.statusDate ? applied : `${applied}, moved ${formatShortDate(app.statusDate)}`;
 }

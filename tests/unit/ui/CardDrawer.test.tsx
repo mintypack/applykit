@@ -52,6 +52,12 @@ describe('CardDrawer', () => {
     expect(screen.getByText('Saved Nov 20')).toBeTruthy();
   });
 
+  it('dates line for an imported closed entry without an applied date', () => {
+    renderDrawer(app({ status: 'Rejected', appliedDate: null, statusDate: `${year}-12-03` }));
+    expect(screen.getByText('Rejected Dec 3')).toBeTruthy();
+    expect(screen.queryByText(/^Saved /)).toBeNull();
+  });
+
   it('header, history and details', () => {
     renderDrawer(
       app({
