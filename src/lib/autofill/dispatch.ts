@@ -18,6 +18,7 @@ export interface DispatchDeps {
   apply(frameId: number, results: MappingResult[]): Promise<FrameReport>;
   inject(frameId: number): Promise<void>;
   map(fields: ScannedField[]): Promise<MappingResult[]>;
+  log?(message: string, error: unknown): void;
 }
 
 interface PreparedFrame {
@@ -42,13 +43,15 @@ function parseUrl(url: string): URL | null {
 async function prepareFrame(deps: DispatchDeps, frameId: number, url: string): Promise<PrepareResult | null> {
   try {
     return await deps.prepare(frameId);
-  } catch {
+  } catch (error) {
+    deps.log?.(`frame ${frameId}: prepare failed`, error);
     const parsed = parseUrl(url);
     if (!parsed) return null;
     try {
       await deps.inject(frameId);
       return await deps.prepare(frameId);
-    } catch {
+    } catch (retryError) {
+      deps.log?.(`frame ${frameId}: inject or retry failed`, retryError);
       return {
         report: {
           filled: [],
@@ -61,9 +64,11 @@ async function prepareFrame(deps: DispatchDeps, frameId: number, url: string): P
   }
 }
 
-function splitPrefixed(id: string): { frameId: number; id: string } {
+function splitPrefixed(id: string): { frameId: number; id: string } | null {
   const colon = id.indexOf(':');
-  return { frameId: Number(id.slice(0, colon)), id: id.slice(colon + 1) };
+  if (colon < 0) return null;
+  const frameId = Number(id.slice(0, colon));
+  return Number.isNaN(frameId) ? null : { frameId, id: id.slice(colon + 1) };
 }
 
 function errorLine(error: unknown): ErrorLine {
@@ -90,6 +95,7 @@ export async function runInTab(tabId: number, resumeId: string | null, deps: Dis
     try {
       results = await deps.map(pendingFields);
     } catch (error) {
+      deps.log?.('model call failed', error);
       errors.push(errorLine(error));
       results = pendingFields.map((f) => ({ id: f.id, outcome: 'check', reason: MODEL_UNAVAILABLE }));
     }
@@ -97,7 +103,12 @@ export async function runInTab(tabId: number, resumeId: string | null, deps: Dis
 
   const resultsByFrame = new Map<number, MappingResult[]>();
   for (const result of results) {
-    const { frameId, id } = splitPrefixed(result.id);
+    const split = splitPrefixed(result.id);
+    if (!split) {
+      deps.log?.(`model returned an id without a frame prefix: ${result.id}`, null);
+      continue;
+    }
+    const { frameId, id } = split;
     resultsByFrame.set(frameId, [...(resultsByFrame.get(frameId) ?? []), { ...result, id }]);
   }
 
@@ -109,7 +120,8 @@ export async function runInTab(tabId: number, resumeId: string | null, deps: Dis
     if (pending.length > 0) {
       try {
         reports.push(await deps.apply(frameId, resultsByFrame.get(frameId) ?? []));
-      } catch {
+      } catch (error) {
+        deps.log?.(`frame ${frameId}: apply failed`, error);
         reports.push({
           filled: [],
           toCheck: [{ id: '', label: 'Fields in this frame', reason: 'Applykit could not fill the rest of this part of the page' }],

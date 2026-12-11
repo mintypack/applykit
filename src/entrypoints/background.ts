@@ -41,6 +41,7 @@ async function runAutofill(tabId: number, resumeId: string | null): Promise<Auto
     apply: (frameId, results) => sendToFrame(tabId, frameId, 'frame:apply', { results }),
     inject: (frameId) => injectContentScript(tabId, frameId),
     map: (fields) => mapWithLlm(settings, fields, profile),
+    log: (message, error) => logFailure(message, error),
   });
   await browser.storage.session.set({ [reportKey(tabId)]: report });
   return report;
@@ -48,6 +49,27 @@ async function runAutofill(tabId: number, resumeId: string | null): Promise<Auto
 
 function logFailure(context: string, error: unknown): void {
   console.error(`Applykit: ${context}`, error instanceof LlmError ? error.message : error);
+}
+
+// Logs a handler failure, then rethrows so listen() replies with the error
+async function logged<T>(context: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    logFailure(context, error);
+    throw error;
+  }
+}
+
+const inFlight = new Map<number, Promise<AutofillReport>>();
+
+// A second run on a tab that is already running shares the first run
+function runAutofillOnce(tabId: number, resumeId: string | null): Promise<AutofillReport> {
+  const running = inFlight.get(tabId);
+  if (running) return running;
+  const run = runAutofill(tabId, resumeId).finally(() => inFlight.delete(tabId));
+  inFlight.set(tabId, run);
+  return run;
 }
 
 export default defineBackground(() => {
@@ -63,19 +85,25 @@ export default defineBackground(() => {
         return { ok: false, message: error instanceof Error ? error.message : String(error) };
       }
     },
-    'resume:pdf': ({ resumeId }) => getResumePdfWire(resumeId),
-    'autofill:run': ({ tabId, resumeId }) => runAutofill(tabId, resumeId),
-    'autofill:show': async ({ tabId, frameId, id }) => {
-      await sendToFrame(tabId, frameId, 'frame:show', { id });
-      return null;
-    },
+    'resume:pdf': ({ resumeId }) => logged('resume:pdf failed', () => getResumePdfWire(resumeId)),
+    'autofill:run': ({ tabId, resumeId }) => logged('autofill:run failed', () => runAutofillOnce(tabId, resumeId)),
+    'autofill:show': ({ tabId, frameId, id }) =>
+      logged('autofill:show failed', async () => {
+        await sendToFrame(tabId, frameId, 'frame:show', { id });
+        return null;
+      }),
   });
 
   browser.commands.onCommand.addListener((command, tab) => {
     if (command !== 'autofill' || tab?.id === undefined) return;
     // The side panel must open synchronously to keep the user gesture
     browser.sidePanel.open({ windowId: tab.windowId }).catch((error: unknown) => logFailure('could not open the side panel', error));
-    runAutofill(tab.id, null).catch((error: unknown) => logFailure('autofill failed', error));
+    runAutofillOnce(tab.id, null).catch((error: unknown) => logFailure('autofill failed', error));
+  });
+
+  browser.webNavigation.onCommitted.addListener((details) => {
+    if (details.frameId !== 0) return;
+    browser.storage.session.remove(reportKey(details.tabId)).catch((error: unknown) => logFailure('could not clear the report', error));
   });
 
   if (import.meta.env.MODE === 'e2e') {

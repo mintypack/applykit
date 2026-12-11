@@ -166,6 +166,36 @@ describe('runInTab', () => {
     ]);
   });
 
+  it('logs the cause when prepare and map fail', async () => {
+    const log = vi.fn();
+    const prepareError = new Error('no receiver');
+    const mapError = new Error('boom');
+    const prepare = async (frameId: number): Promise<PrepareResult | null> => {
+      if (frameId === 7) throw prepareError;
+      return prepared([field('af-1')]);
+    };
+    const map = async (): Promise<MappingResult[]> => {
+      throw mapError;
+    };
+    await runInTab(1, null, makeDeps({ log, prepare, map }));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('prepare failed'), prepareError);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('model call failed'), mapError);
+  });
+
+  it('ignores and logs a result id without a frame prefix', async () => {
+    const log = vi.fn();
+    const apply = vi.fn(makeDeps().apply);
+    const map = async (): Promise<MappingResult[]> => [
+      { id: 'af-1', outcome: 'check', reason: 'x' },
+      { id: '0:af-1', outcome: 'check', reason: 'y' },
+    ];
+    const frames = async () => [{ frameId: 0, url: 'https://a.test/' }];
+    const prepare = async () => prepared([field('af-1')]);
+    await runInTab(1, null, makeDeps({ log, apply, map, frames, prepare }));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('af-1'), null);
+    expect(apply.mock.calls[0]?.[1]).toEqual([{ id: 'af-1', outcome: 'check', reason: 'y' }]);
+  });
+
   it('deduplicates errors', async () => {
     const map = async (): Promise<MappingResult[]> => {
       throw new LlmError('Bad key', { status: 401 });

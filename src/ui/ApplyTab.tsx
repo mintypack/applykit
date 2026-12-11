@@ -45,14 +45,23 @@ export function ApplyTab() {
 
   useEffect(() => {
     let alive = true;
-    const refresh = () => void activePage().then((info) => alive && setPage(info));
+    let activeId: number | undefined;
+    const refresh = () =>
+      void activePage().then((info) => {
+        if (!alive) return;
+        activeId = info?.tabId;
+        setPage(info);
+      });
     refresh();
     browser.tabs.onActivated.addListener(refresh);
-    browser.tabs.onUpdated.addListener(refresh);
+    const onUpdated = (updatedId: number, change: { title?: string; url?: string }) => {
+      if (updatedId === activeId && (change.title !== undefined || change.url !== undefined)) refresh();
+    };
+    browser.tabs.onUpdated.addListener(onUpdated);
     return () => {
       alive = false;
       browser.tabs.onActivated.removeListener(refresh);
-      browser.tabs.onUpdated.removeListener(refresh);
+      browser.tabs.onUpdated.removeListener(onUpdated);
     };
   }, []);
 
