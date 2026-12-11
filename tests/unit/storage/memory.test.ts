@@ -10,11 +10,11 @@ import {
   undoRemembered,
   updateAnswer,
   updateNote,
-  upsertAnswer,
 } from '../../../src/lib/storage/memory';
 import type { MemoryNote, SavedAnswer } from '../../../src/lib/types';
 
 const answer = (key: string, text = 'a') => ({ question: `Q ${key}`, section: '', key, answer: text });
+const learn = (key: string, text = 'a') => learnAnswer(answer(key, text), `Remembered: Q ${key}: ${text}`);
 
 describe('memory storage', () => {
   beforeEach(() => fakeBrowser.reset());
@@ -22,7 +22,7 @@ describe('memory storage', () => {
   it('answers cap drops the oldest', async () => {
     const answers: SavedAnswer[] = Array.from({ length: 300 }, (_, i) => ({ ...answer(`k${i}`), id: `id${i}`, at: i }));
     await fakeBrowser.storage.local.set({ memory: { notes: [], answers } });
-    await upsertAnswer(answer('new'));
+    await learn('new');
     const stored = (await getMemory()).answers;
     expect(stored).toHaveLength(300);
     expect(stored.some((a) => a.key === 'k0')).toBe(false);
@@ -41,16 +41,17 @@ describe('memory storage', () => {
   });
 
   it('keeps concurrent writes', async () => {
-    await Promise.all([addNote('a', 'manual'), addNote('b', 'manual'), upsertAnswer(answer('k'))]);
+    await Promise.all([addNote('a', 'manual'), addNote('b', 'manual'), learn('k')]);
     const memory = await getMemory();
     expect(memory.notes).toHaveLength(2);
     expect(memory.answers).toHaveLength(1);
   });
 
-  it('upsertAnswer returns the replaced answer', async () => {
-    expect(await upsertAnswer(answer('k', 'one'))).toBeNull();
-    const previous = await upsertAnswer(answer('k', 'two'));
-    expect(previous?.answer).toBe('one');
+  it('learnAnswer replaces by key and records the replaced answer', async () => {
+    const first = await learn('k', 'one');
+    expect(first.undo).toEqual({ kind: 'answer', key: 'k', previous: null });
+    const second = await learn('k', 'two');
+    expect(second.undo).toEqual({ kind: 'answer', key: 'k', previous: expect.objectContaining({ answer: 'one' }) });
     expect((await getMemory()).answers.map((a) => a.answer)).toEqual(['two']);
   });
 
@@ -69,12 +70,10 @@ describe('memory storage', () => {
   });
 
   it('undo of an answer restores only that answer', async () => {
-    await upsertAnswer(answer('a', 'a1'));
-    await upsertAnswer(answer('b', 'b1'));
-    const previousA = await upsertAnswer(answer('a', 'a2'));
-    const entryA = await pushRemembered({ text: 'a', undo: { kind: 'answer', key: 'a', previous: previousA } });
-    const previousB = await upsertAnswer(answer('b', 'b2'));
-    await pushRemembered({ text: 'b', undo: { kind: 'answer', key: 'b', previous: previousB } });
+    await learn('a', 'a1');
+    await learn('b', 'b1');
+    const entryA = await learn('a', 'a2');
+    await learn('b', 'b2');
     await undoRemembered(entryA.undoId);
     const answers = (await getMemory()).answers;
     expect(answers.find((a) => a.key === 'a')?.answer).toBe('a1');
@@ -82,8 +81,7 @@ describe('memory storage', () => {
   });
 
   it('undo of a first answer deletes it, of a note deletes the note, of a merge restores notes', async () => {
-    await upsertAnswer(answer('a'));
-    const first = await pushRemembered({ text: 'a', undo: { kind: 'answer', key: 'a', previous: null } });
+    const first = await learn('a');
     await undoRemembered(first.undoId);
     expect((await getMemory()).answers).toHaveLength(0);
 
@@ -116,8 +114,8 @@ describe('memory storage', () => {
   });
 
   it('learnAnswer saves the answer and its entry with one timestamp', async () => {
-    await upsertAnswer(answer('a', 'old'));
-    const entry = await learnAnswer(answer('a', 'new'), 'Remembered: Q a: new');
+    await fakeBrowser.storage.local.set({ memory: { notes: [], answers: [{ ...answer('a', 'old'), id: 'a1', at: 1 }] } });
+    const entry = await learn('a', 'new');
     const saved = (await getMemory()).answers[0] as SavedAnswer;
     expect(saved.answer).toBe('new');
     expect(entry.at).toBe(saved.at);
@@ -140,13 +138,14 @@ describe('memory storage', () => {
     }
   });
 
-  it('undo of an answer rewritten within one millisecond restores the one before', async () => {
+  it('two learns of one key in one millisecond: undo of the first keeps the second, undo of the second restores the first', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1000);
     try {
-      await upsertAnswer(answer('a', 'a1'));
-      const previous = await upsertAnswer(answer('a', 'a2'));
-      const entry = await pushRemembered({ text: 'a', undo: { kind: 'answer', key: 'a', previous } });
-      await undoRemembered(entry.undoId);
+      const first = await learn('a', 'a1');
+      const second = await learn('a', 'a2');
+      await undoRemembered(first.undoId);
+      expect((await getMemory()).answers.map((a) => a.answer)).toEqual(['a2']);
+      await undoRemembered(second.undoId);
       expect((await getMemory()).answers.map((a) => a.answer)).toEqual(['a1']);
     } finally {
       vi.restoreAllMocks();
@@ -154,8 +153,7 @@ describe('memory storage', () => {
   });
 
   it('undo of an answer edited later leaves the edit', async () => {
-    const previous = await upsertAnswer(answer('a', 'auto'));
-    const entry = await pushRemembered({ text: 'a', undo: { kind: 'answer', key: 'a', previous } });
+    const entry = await learn('a', 'auto');
     await new Promise((resolve) => setTimeout(resolve, 5));
     const saved = (await getMemory()).answers[0] as SavedAnswer;
     await updateAnswer(saved.id, 'my edit');
@@ -185,7 +183,7 @@ describe('memory storage', () => {
     const n1 = await addNote('one', 'manual');
     await addNote('two', 'manual');
     await updateNote(n1.id, 'uno');
-    await upsertAnswer(answer('k', 'v'));
+    await learn('k', 'v');
     const saved = (await getMemory()).answers[0] as SavedAnswer;
     await updateAnswer(saved.id, 'w');
     expect((await getMemory()).answers[0]?.answer).toBe('w');

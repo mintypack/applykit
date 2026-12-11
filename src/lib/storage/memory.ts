@@ -84,11 +84,6 @@ async function appendRemembered(full: RememberedEntry): Promise<void> {
   await browser.storage.session.set({ [REMEMBERED_KEY]: list });
 }
 
-// Replaces the answer with the same key and returns it, or adds a new one and returns null
-export function upsertAnswer(answer: Omit<SavedAnswer, 'id' | 'at'>): Promise<SavedAnswer | null> {
-  return serialised(async () => (await writeAnswer(answer)).previous);
-}
-
 // Saves a learned answer and its remembered entry in one write job, both stamped with the answer's time
 export function learnAnswer(answer: Omit<SavedAnswer, 'id' | 'at'>, text: string): Promise<RememberedEntry> {
   return serialised(async () => {
@@ -115,12 +110,13 @@ export function deleteAnswer(id: string): Promise<void> {
   });
 }
 
-export function pushRemembered(entry: Omit<RememberedEntry, 'undoId' | 'at'>): Promise<RememberedEntry> {
+// Records a note or merge change; a saved answer gets its entry from learnAnswer, in the same write
+export function pushRemembered(entry: {
+  text: string;
+  undo: Exclude<RememberedEntry['undo'], { kind: 'answer' }>;
+}): Promise<RememberedEntry> {
   return serialised(async () => {
-    const { undo } = entry;
-    // An answer entry is no older than the answer it records, so undo still recognises that write
-    const answerAt = undo.kind === 'answer' ? ((await getMemory()).answers.find((x) => x.key === undo.key)?.at ?? 0) : 0;
-    const full: RememberedEntry = { ...entry, undoId: crypto.randomUUID(), at: Math.max(Date.now(), answerAt) };
+    const full: RememberedEntry = { ...entry, undoId: crypto.randomUUID(), at: Date.now() };
     await appendRemembered(full);
     return full;
   });
