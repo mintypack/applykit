@@ -39,6 +39,33 @@ describe('learnStyleNote', () => {
   });
 });
 
+describe('learnStyleNote replies that are refused', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.mocked(chatText).mockReset();
+  });
+
+  it('a style note with a number in neither the draft nor the edit is not learned', async () => {
+    vi.mocked(chatText).mockResolvedValue('Mention leading 12 engineers.');
+    expect(await learnStyleNote(DEFAULT_SETTINGS, 'I led a team.', 'I led the team.')).toBeNull();
+  });
+
+  it('a style note whose number is in the edit is learned', async () => {
+    vi.mocked(chatText).mockResolvedValue('Name the team size.');
+    expect(await learnStyleNote(DEFAULT_SETTINGS, 'I led a team.', 'I led a team of 4.')).toBe('Name the team size.');
+  });
+
+  it('a reply over 160 characters is not learned', async () => {
+    vi.mocked(chatText).mockResolvedValue('x'.repeat(161));
+    expect(await learnStyleNote(DEFAULT_SETTINGS, 'one', 'two')).toBeNull();
+  });
+
+  it('a multi-line reply is not learned', async () => {
+    vi.mocked(chatText).mockResolvedValue('First line.\nSecond line.');
+    expect(await learnStyleNote(DEFAULT_SETTINGS, 'one', 'two')).toBeNull();
+  });
+});
+
 describe('mergeNotes', () => {
   const old = [note('a', 'Prefers short answers'), note('b', 'Likes short answers'), note('c', 'Shipped 3 services')];
 
@@ -46,28 +73,26 @@ describe('mergeNotes', () => {
 
   it('merge keeps the old list when the reply is longer', async () => {
     vi.mocked(chatJson).mockResolvedValue({ notes: ['a', 'b', 'c', 'd'] });
-    expect(await mergeNotes(DEFAULT_SETTINGS, old)).toBe(old);
+    expect(await mergeNotes(DEFAULT_SETTINGS, old)).toBeNull();
   });
 
   it('merge that adds a number is rejected', async () => {
     vi.mocked(chatJson).mockResolvedValue({ notes: ['Prefers short answers', 'Shipped 4 services'] });
-    expect(await mergeNotes(DEFAULT_SETTINGS, old)).toBe(old);
+    expect(await mergeNotes(DEFAULT_SETTINGS, old)).toBeNull();
   });
 
   it('a shorter list with known numbers is accepted', async () => {
     vi.mocked(chatJson).mockResolvedValue({ notes: ['Prefers short answers', 'Shipped 3 services'] });
-    const merged = await mergeNotes(DEFAULT_SETTINGS, old);
-    expect(merged.map((n) => n.text)).toEqual(['Prefers short answers', 'Shipped 3 services']);
-    expect(merged.every((n) => n.source === 'merge')).toBe(true);
+    expect(await mergeNotes(DEFAULT_SETTINGS, old)).toEqual(['Prefers short answers', 'Shipped 3 services']);
   });
 
   it('a note over 200 characters is rejected', async () => {
     vi.mocked(chatJson).mockResolvedValue({ notes: ['x'.repeat(201), 'y'] });
-    expect(await mergeNotes(DEFAULT_SETTINGS, old)).toBe(old);
+    expect(await mergeNotes(DEFAULT_SETTINGS, old)).toBeNull();
   });
 
   it('a malformed reply keeps the old list', async () => {
     vi.mocked(chatJson).mockResolvedValue('nope');
-    expect(await mergeNotes(DEFAULT_SETTINGS, old)).toBe(old);
+    expect(await mergeNotes(DEFAULT_SETTINGS, old)).toBeNull();
   });
 });

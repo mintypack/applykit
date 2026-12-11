@@ -8,7 +8,7 @@ export const MAX_ANSWERS = 300;
 export const MAX_NOTE_LENGTH = 200;
 const MAX_REMEMBERED = 20;
 
-export const MEMORY_FULL = 'Memory is full';
+export const MEMORY_FULL = 'Memory is full. Delete a note first.';
 
 // Writes run only in the background, so this queue covers every writer; the panel reads and sends messages.
 // Writes run one after another so each read-modify-write sees the previous write
@@ -69,13 +69,13 @@ export function learnNote(text: string, source: MemoryNote['source']): Promise<R
 
 // Replaces the notes with merged ones and records the merge in one write job, so merged notes are never newer than the entry.
 // Rejects when the notes changed since the merge was asked for.
-export function applyMerge(merged: MemoryNote[], basedOn: MemoryNote[]): Promise<RememberedEntry> {
+export function applyMerge(texts: string[], basedOn: MemoryNote[]): Promise<RememberedEntry> {
   return serialised(async () => {
     const memory = await getMemory();
     const unchanged = memory.notes.length === basedOn.length && memory.notes.every((n, i) => n.id === basedOn[i]?.id && n.text === basedOn[i]?.text);
     if (!unchanged) throw new Error('Memory changed while it was being tidied');
     const at = Date.now();
-    const notes = merged.map((n): MemoryNote => ({ ...n, source: 'merge', at }));
+    const notes = texts.map((text): MemoryNote => ({ id: crypto.randomUUID(), text, source: 'merge', at }));
     await saveMemory({ ...memory, notes });
     const entry: RememberedEntry = {
       text: `Memory tidied: ${memory.notes.length} notes merged`,

@@ -700,5 +700,43 @@ describe('style notes and merging', () => {
     expect(notes[0]?.text).toBe('note 0');
     expect(notes.at(-1)?.text).toBe('fresh');
   });
-});
 
+  const insertEdited = async (listener: Listener, tabId: number | undefined) =>
+    call(listener, { type: 'draft:insert', tabId, frameId: 0, id: 'af-1', question: 'Why us?', text: 'I used Kafka.', draft: 'I leveraged Kafka.' });
+
+  it('a style note at the cap merges then learns', async () => {
+    const tab = await browser.tabs.create({ url: URL_FORM });
+    await fakeBrowser.storage.local.set({ memory: { notes: full(), answers: [] } });
+    vi.mocked(chatText).mockResolvedValue('Avoid the word "leveraged".');
+    vi.mocked(chatJson).mockResolvedValue({ notes: Array.from({ length: 100 }, (_, i) => `merged ${i}`) });
+    const listener = startBackground(async () => ({ ok: true }));
+    await insertEdited(listener, tab.id);
+    await vi.waitFor(async () => expect((await readNotes()).at(-1)?.text).toBe('Avoid the word "leveraged".'));
+    expect(await readNotes()).toHaveLength(101);
+    const remembered = (await fakeBrowser.storage.session.get('remembered')).remembered as { undo: { kind: string } }[];
+    expect(remembered.map((e) => e.undo.kind)).toEqual(['merge', 'note']);
+  });
+
+  it('a style note is dropped when the merge is rejected', async () => {
+    const tab = await browser.tabs.create({ url: URL_FORM });
+    await fakeBrowser.storage.local.set({ memory: { notes: full(), answers: [] } });
+    vi.mocked(chatText).mockResolvedValue('Avoid the word "leveraged".');
+    vi.mocked(chatJson).mockResolvedValue({ notes: full().map((n) => n.text) });
+    const listener = startBackground(async () => ({ ok: true }));
+    await insertEdited(listener, tab.id);
+    await vi.waitFor(() => expect(chatJson).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await readNotes()).toHaveLength(300);
+    expect((await fakeBrowser.storage.session.get('remembered')).remembered).toBeUndefined();
+  });
+
+  it('memory:addNote with over-length text makes no model call', async () => {
+    await fakeBrowser.storage.local.set({ memory: { notes: full(), answers: [] } });
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'memory:addNote', text: 'x'.repeat(201), source: 'manual' })).toEqual({
+      ok: false,
+      message: 'A note can be at most 200 characters',
+    });
+    expect(chatJson).not.toHaveBeenCalled();
+  });
+});

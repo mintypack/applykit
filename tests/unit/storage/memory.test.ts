@@ -38,7 +38,7 @@ describe('memory storage', () => {
   it('addNote at the cap says Memory is full', async () => {
     const notes: MemoryNote[] = Array.from({ length: 300 }, (_, i) => ({ id: `n${i}`, text: 't', source: 'manual', at: i }));
     await fakeBrowser.storage.local.set({ memory: { notes, answers: [] } });
-    await expect(addNote('one more', 'manual')).rejects.toThrow('Memory is full');
+    await expect(addNote('one more', 'manual')).rejects.toThrow('Memory is full. Delete a note first.');
   });
 
   it('keeps concurrent writes', async () => {
@@ -199,14 +199,16 @@ describe('memory storage', () => {
     const first = await addNote('one', 'manual');
     await addNote('two', 'manual');
     const stale = [first];
-    await expect(applyMerge([{ ...first, text: 'merged' }], stale)).rejects.toThrow('changed');
+    await expect(applyMerge(['merged'], stale)).rejects.toThrow('changed');
     expect((await getMemory()).notes).toHaveLength(2);
   });
 
   it('a note added after a merge survives undoing the merge', async () => {
     const old = await addNote('one', 'manual');
-    const entry = await applyMerge([{ ...old, text: 'merged' }], [old]);
+    const entry = await applyMerge(['merged'], [old]);
     const added = await addNote('after', 'manual');
     expect(added.at).toBeGreaterThan(entry.at);
+    await undoRemembered(entry.undoId);
+    expect((await getMemory()).notes.map((n) => n.text)).toEqual(['one', 'after']);
   });
 });

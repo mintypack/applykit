@@ -38,6 +38,7 @@ export async function learnStyleNote(settings: Settings, draft: string, edited: 
   );
   const reply = (await keepAlive(chatText(settings, 'answers', messages))).trim();
   if (reply === '' || /^none\.?$/i.test(reply) || reply.includes('\n') || reply.length > MAX_STYLE_LENGTH) return null;
+  if (unverifiedNumbers(reply, [draft, edited]).length > 0) return null;
   return reply;
 }
 
@@ -51,8 +52,8 @@ function replyTexts(reply: unknown): string[] | null {
   return texts;
 }
 
-// Asks the model to merge overlapping notes; the old list comes back unless the reply is a shorter, safe list
-export async function mergeNotes(settings: Settings, notes: MemoryNote[]): Promise<MemoryNote[]> {
+// Asks the model to merge overlapping notes; null unless the reply is a shorter, safe list of note texts
+export async function mergeNotes(settings: Settings, notes: MemoryNote[]): Promise<string[] | null> {
   const messages: ChatMessage[] = [
     { role: 'system', content: MERGE_SYSTEM },
     { role: 'user', content: notes.map((n) => `- ${n.text}`).join('\n') },
@@ -62,11 +63,10 @@ export async function mergeNotes(settings: Settings, notes: MemoryNote[]): Promi
     texts = replyTexts(await keepAlive(chatJson(settings, 'answers', messages)));
   } catch (error) {
     console.warn('Applykit: merging notes failed', error);
-    return notes;
+    return null;
   }
-  if (texts === null || texts.length === 0 || texts.length >= notes.length) return notes;
-  if (texts.some((t) => t === '' || t.length > MAX_NOTE_LENGTH)) return notes;
-  if (unverifiedNumbers(texts.join('\n'), notes.map((n) => n.text)).length > 0) return notes;
-  const at = Date.now();
-  return texts.map((text) => ({ id: crypto.randomUUID(), text, source: 'merge', at }));
+  if (texts === null || texts.length === 0 || texts.length >= notes.length) return null;
+  if (texts.some((t) => t === '' || t.length > MAX_NOTE_LENGTH)) return null;
+  if (unverifiedNumbers(texts.join('\n'), notes.map((n) => n.text)).length > 0) return null;
+  return texts;
 }

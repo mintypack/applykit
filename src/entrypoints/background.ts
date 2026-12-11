@@ -20,6 +20,7 @@ import {
   getMemory,
   learnAnswer,
   learnNote,
+  MEMORY_FULL,
   MAX_NOTES,
   undoRemembered,
   updateAnswer,
@@ -152,7 +153,7 @@ async function makeRoomForNote(): Promise<boolean> {
   const { notes } = await getMemory();
   if (notes.length < MAX_NOTES) return true;
   const merged = await mergeNotes(await getSettings(), notes);
-  if (merged === notes) return false;
+  if (merged === null) return false;
   await applyMerge(merged, notes);
   return merged.length < MAX_NOTES;
 }
@@ -166,7 +167,7 @@ async function learnStyle(draft: string, edited: string): Promise<void> {
 
 async function addManualNote(text: string, source: MemoryNote['source']): Promise<void> {
   checkLength(text);
-  if (!(await makeRoomForNote())) throw new Error(MEMORY_FULL_MESSAGE);
+  if (!(await makeRoomForNote())) throw new Error(MEMORY_FULL);
   await addNote(text, source);
 }
 
@@ -257,8 +258,6 @@ function handleLearn(payload: MessageMap['memory:learnAnswer'][0], sender: Brows
     return null;
   });
 }
-
-const MEMORY_FULL_MESSAGE = 'Memory is full. Delete a note first.';
 
 function logFailure(context: string, error: unknown): void {
   console.error(`Applykit: ${context}`, error instanceof LlmError ? error.message : error);
