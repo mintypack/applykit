@@ -86,4 +86,26 @@ describe('resume store', () => {
     expect(await getResumePdfWire(r.id)).toBeNull();
     expect(await getDefaultResume()).toBeNull();
   });
+
+  it('setDefaultResume with unknown id keeps the current default', async () => {
+    const a = await addResume({ name: 'A' });
+    await addResume({ name: 'B' });
+    await setDefaultResume('missing');
+    expect((await getDefaultResume())?.id).toBe(a.id);
+  });
+
+  it('deleting a non-default resume leaves the default unchanged', async () => {
+    const a = await addResume({ name: 'A' });
+    const b = await addResume({ name: 'B' });
+    await deleteResume(b.id);
+    expect((await getDefaultResume())?.id).toBe(a.id);
+    expect(await listResumes()).toHaveLength(1);
+  });
+
+  it('deleting an unknown id is a no-op', async () => {
+    const a = await addResume({ name: 'A' });
+    await deleteResume('missing');
+    expect((await getDefaultResume())?.id).toBe(a.id);
+    expect(await listResumes()).toHaveLength(1);
+  });
 });

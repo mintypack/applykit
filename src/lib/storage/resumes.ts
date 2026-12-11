@@ -67,6 +67,7 @@ export async function setDefaultResume(id: string): Promise<void> {
   await withDb(async (db) => {
     const tx = db.transaction(RESUMES, 'readwrite');
     const store = tx.objectStore(RESUMES);
+    if (!(await store.get(id))) return;
     for (const resume of await store.getAll()) {
       const isDefault = resume.id === id;
       if (resume.isDefault !== isDefault) await store.put({ ...resume, isDefault });
