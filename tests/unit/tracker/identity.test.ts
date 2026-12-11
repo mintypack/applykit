@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findJob, jobKey, onJobBoard, sameJobText, sourceOf } from '../../../src/lib/tracker/identity';
+import { answersForJob, findJob, jobKey, onJobBoard, sameJobText, sourceOf } from '../../../src/lib/tracker/identity';
 import { newApplication } from '../../../src/lib/tracker/status';
 
 const WD = 'https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Remote/Engineer_R1';
@@ -118,5 +118,22 @@ describe('onJobBoard', () => {
     expect(onJobBoard('https://news.example.com/story')).toBe(false);
     expect(onJobBoard('https://notlever.co.evil.com/')).toBe(false);
     expect(onJobBoard('')).toBe(false);
+  });
+});
+
+describe('answersForJob', () => {
+  it('answersForJob skips answers already on the entry', () => {
+    const app = newApplication({
+      title: 'Engineer',
+      company: 'Acme',
+      postingUrl: WD,
+      answers: [{ question: 'Why us?', answer: 'Payments.', at: 1 }],
+    });
+    const log = [
+      { question: 'Why us?', answer: 'Payments.', url: `${WD}/apply/applyManually`, at: 1 },
+      { question: 'Why now?', answer: 'Timing.', url: `${WD}/apply/applyManually`, at: 2 },
+      { question: 'Why there?', answer: 'Other.', url: 'https://other.example.com/jobs/1', at: 3 },
+    ];
+    expect(answersForJob(log, app)).toEqual([{ question: 'Why now?', answer: 'Timing.', at: 2 }]);
   });
 });

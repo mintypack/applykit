@@ -1,4 +1,5 @@
-import type { Application } from '../types';
+import { jobKey, urlMatches } from '../tracker/identity';
+import type { Application, GivenAnswer } from '../types';
 import { STORES, withDb } from './db';
 
 type ChangeKind = 'changed' | 'restored';
@@ -48,4 +49,13 @@ export async function saveApplications(apps: Application[]): Promise<void> {
 export async function deleteApplication(id: string): Promise<void> {
   await withDb((db) => db.delete(STORES.applications, id));
   notifyApplicationsChanged('changed');
+}
+
+// Appends the answer to the first application on the same job as the url; false when none is
+export async function attachAnswer(url: string, answer: GivenAnswer): Promise<boolean> {
+  const key = jobKey(url);
+  const app = (await listApplications()).find((entry) => urlMatches(entry, key));
+  if (!app) return false;
+  await saveApplication({ ...app, answers: [...app.answers, answer] });
+  return true;
 }

@@ -4,6 +4,7 @@ import { LlmError, testConnection } from '@/lib/llm/client';
 import { makeDraft } from '@/lib/answers/draft';
 import { learnStyleNote, mergeNotes } from '@/lib/answers/styleNote';
 import { appendAnswerLog } from '@/lib/storage/answerLog';
+import { attachAnswer } from '@/lib/storage/applications';
 import { mapWithLlm } from '@/lib/autofill/mapping';
 import { runInTab } from '@/lib/autofill/dispatch';
 import { canSave, MAX_LEARNED_LENGTH, savedKey } from '@/lib/autofill/savedAnswers';
@@ -209,13 +210,15 @@ async function addManualNote(text: string, source: MemoryNote['source']): Promis
   await addNote(text, source);
 }
 
-// Fills one field with text the panel sends and, once it is in the page, records the answer in the log
+// Fills one field with text the panel sends and, once it is in the page, records the answer in the log and on the tracked job
 async function insertDraft(payload: MessageMap['draft:insert'][0]): Promise<Reply<'draft:insert'>> {
   const { tabId, frameId, id, question, text } = payload;
   const outcome = await sendToFrame(tabId, frameId, 'frame:insert', { id, text });
   if (!outcome.ok) return { ok: false, message: outcome.reason };
   const url = (await tabUrl(tabId)) ?? '';
-  await appendAnswerLog({ question, answer: text, url, at: Date.now() }).catch((error: unknown) => logFailure('could not log the answer', error));
+  const at = Date.now();
+  await appendAnswerLog({ question, answer: text, url, at }).catch((error: unknown) => logFailure('could not log the answer', error));
+  await attachAnswer(url, { question, answer: text, at }).catch((error: unknown) => logFailure('could not attach the answer to the job', error));
   if (text !== payload.draft) {
     learnStyle(payload.draft, text).catch((error: unknown) => logFailure('could not learn a style note', error));
   }

@@ -2,15 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { send } from '@/lib/messaging';
 import { listResumes } from '@/lib/storage/resumes';
-import { onJobBoard } from '@/lib/tracker/identity';
+import { jobKey, onJobBoard } from '@/lib/tracker/identity';
 import type { AutofillReport, Keywords, MatchScore, Posting, Resume } from '@/lib/types';
 import { AnswerCards } from './AnswerCards';
+import { JobSection } from './JobSection';
 import { MatchSection } from './MatchSection';
 import { Remembered } from './Remembered';
 
 interface PageInfo {
   tabId: number;
   title: string;
+  url: string;
   host: string;
   openerTabId: number | undefined;
 }
@@ -25,13 +27,14 @@ function hostOf(url: string): string {
 
 function toPageInfo(tab: { id?: number; title?: string; url?: string; openerTabId?: number } | undefined): PageInfo | null {
   if (tab?.id === undefined) return null;
+  const url = tab.url ?? '';
   let host = '';
   try {
-    host = new URL(tab.url ?? '').host;
+    host = new URL(url).host;
   } catch {
     // Pages without a valid URL show no host
   }
-  return { tabId: tab.id, title: tab.title ?? '', host, openerTabId: tab.openerTabId };
+  return { tabId: tab.id, title: tab.title ?? '', url, host, openerTabId: tab.openerTabId };
 }
 
 async function activePage(): Promise<PageInfo | null> {
@@ -66,8 +69,8 @@ export function ApplyTab() {
   const [openerPosting, setOpenerPosting] = useState<Posting | null>(null);
   const [pasted, setPasted] = useState('');
   const [ownerPostingAt, setOwnerPostingAt] = useState<number | null>(null);
-  const [, setKeywords] = useState<Keywords | null>(null);
-  const [, setScores] = useState<Record<string, MatchScore | null>>({});
+  const [keywords, setKeywords] = useState<Keywords | null>(null);
+  const [scores, setScores] = useState<Record<string, MatchScore | null>>({});
   const touched = useRef(false);
   const tabId = page?.tabId;
   const openerTabId = page?.openerTabId;
@@ -163,6 +166,11 @@ export function ApplyTab() {
   useEffect(() => {
     touched.current = false;
   }, [postingUrl, postingText]);
+
+  useEffect(() => {
+    setKeywords(null);
+    setScores({});
+  }, [tabId, postingUrl, postingText]);
 
   const preselect = useCallback((id: string) => {
     if (!touched.current) setResumeId(id);
@@ -309,6 +317,18 @@ export function ApplyTab() {
           onBest={preselect}
           onKeywords={setKeywords}
           onScores={setScores}
+        />
+      )}
+
+      {tabId !== undefined && (
+        <JobSection
+          key={`${tabId}:${jobKey(page.url) ?? page.url}`}
+          tabId={tabId}
+          tabUrl={page.url}
+          posting={posting}
+          keywords={keywords}
+          resume={resumes.find((r) => r.id === resumeId) ?? null}
+          score={scores[resumeId] ?? null}
         />
       )}
 

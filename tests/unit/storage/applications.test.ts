@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  attachAnswer,
   deleteApplication,
   getApplication,
   listApplications,
@@ -82,5 +83,19 @@ describe('application store', () => {
 
   it('getApplication returns null for an unknown id', async () => {
     expect(await getApplication('nope')).toBeNull();
+  });
+
+  it('attachAnswer appends to the matching application only', async () => {
+    const posting = 'https://jobs.lever.co/acme/123';
+    const matching = newApplication({ title: 'A', company: 'C', postingUrl: posting });
+    const other = newApplication({ title: 'B', company: 'C', postingUrl: 'https://jobs.lever.co/acme/456' });
+    await saveApplications([matching, other]);
+    const answer = { question: 'Why us?', answer: 'Payments.', at: 7 };
+
+    expect(await attachAnswer(`${posting}/apply`, answer)).toBe(true);
+    expect((await getApplication(matching.id))?.answers).toEqual([answer]);
+    expect((await getApplication(other.id))?.answers).toEqual([]);
+    expect(await attachAnswer('https://elsewhere.example.com/jobs/1', answer)).toBe(false);
+    expect((await getApplication(matching.id))?.answers).toEqual([answer]);
   });
 });

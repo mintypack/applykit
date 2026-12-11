@@ -1,5 +1,6 @@
 import { KNOWN_BOARDS, detectSource } from '../autofill/source';
-import type { Application } from '../types';
+import type { AnswerLogEntry } from '../storage/answerLog';
+import type { Application, GivenAnswer } from '../types';
 
 export const ATS_HOSTS = [
   'myworkdayjobs.com',
@@ -95,6 +96,14 @@ export function findJob(
     (app) => sameJobText(app.title, page.title) && sameJobText(app.company, page.company),
   );
   return { match: null, similar };
+}
+
+// Logged answers given on the entry's job that the entry does not hold yet
+export function answersForJob(log: AnswerLogEntry[], app: Application): GivenAnswer[] {
+  return log
+    .filter((entry) => urlMatches(app, jobKey(entry.url)))
+    .filter((entry) => !app.answers.some((given) => given.question === entry.question && given.at === entry.at))
+    .map(({ question, answer, at }) => ({ question, answer, at }));
 }
 
 export function sourceOf(url: string): string {

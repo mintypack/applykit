@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import * as messaging from '../../../src/lib/messaging';
+import { listApplications, saveApplication } from '../../../src/lib/storage/applications';
 import { addResume } from '../../../src/lib/storage/resumes';
+import { newApplication } from '../../../src/lib/tracker/status';
 import type { AutofillReport } from '../../../src/lib/types';
 import { ApplyTab } from '../../../src/ui/ApplyTab';
 
@@ -224,8 +226,60 @@ describe('ApplyTab', () => {
     });
   });
 
+  describe('job', () => {
+    const KEYWORDS = { title: 'Engineer', company: 'Acme', location: '', high: [], low: [] };
+    const JOB_A = 'https://boards.greenhouse.io/acme/jobs/1';
+    const JOB_B = 'https://boards.greenhouse.io/acme/jobs/2';
+
+    function showTab(id: number, url: string) {
+      vi.spyOn(browser.tabs, 'query').mockImplementation(async () => [{ id, title: 'Page', url } as Browser.tabs.Tab]);
+    }
+
+    it('a new page forgets the Yes and the typed title', async () => {
+      showTab(TAB_ID, JOB_A);
+      await saveApplication(newApplication({ title: 'Engineer', company: 'Acme', postingUrl: 'https://jobs.lever.co/acme/9' }));
+      await browser.storage.session.set({ [`posting:${TAB_ID}`]: { url: JOB_A, title: 'Eng', text: 'a', at: 1 } });
+      vi.spyOn(messaging, 'send').mockImplementation((async (type: string) =>
+        type === 'match:keywords' ? { ok: true, keywords: KEYWORDS } : null) as never);
+      render(<ApplyTab />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
+      expect(screen.queryByText('Is this the same job?')).toBeNull();
+      fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Typed' } });
+
+      showTab(TAB_ID, JOB_B);
+      await browser.storage.session.set({ [`posting:${TAB_ID}`]: { url: JOB_B, title: 'Eng', text: 'b', at: 2 } });
+      await fakeBrowser.tabs.onUpdated.trigger(TAB_ID, { url: JOB_B }, { id: TAB_ID } as Browser.tabs.Tab);
+
+      expect(await screen.findByText('Is this the same job?')).toBeTruthy();
+      expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Engineer');
+      fireEvent.click(screen.getByRole('button', { name: 'Save as applied' }));
+      expect(await screen.findByText('Saved as applied')).toBeTruthy();
+      const apps = await listApplications();
+      expect(apps).toHaveLength(2);
+      expect(apps.find((app) => app.applicationUrl === JOB_B)?.postingUrl).toBe('');
+    });
+
+    it('a tab without a posting gets no keywords from the last tab', async () => {
+      showTab(1, JOB_A);
+      await browser.storage.session.set({ 'posting:1': { url: JOB_A, title: 'Eng', text: 'a', at: 1 } });
+      vi.spyOn(messaging, 'send').mockImplementation((async (type: string) =>
+        type === 'match:keywords' ? { ok: true, keywords: KEYWORDS } : null) as never);
+      render(<ApplyTab />);
+      await waitFor(() => expect((screen.getByLabelText('Company') as HTMLInputElement).value).toBe('Acme'));
+
+      showTab(2, 'https://news.example.com/story');
+      await fakeBrowser.tabs.onActivated.trigger({ tabId: 2, windowId: 1 });
+
+      await screen.findByText('No posting yet. Open the job description, then use this page.');
+      await waitFor(() => expect(screen.getByText('news.example.com')).toBeTruthy());
+      expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('');
+      expect((screen.getByLabelText('Company') as HTMLInputElement).value).toBe('');
+    });
+  });
+
   describe('posting', () => {
-    const POSTING = { url: 'https://jobs.example.com/jobs/1', title: 'Backend Engineer', text: 'x', at: 1 };
+    const POSTING ={ url: 'https://jobs.example.com/jobs/1', title: 'Backend Engineer', text: 'x', at: 1 };
 
     it('shows the stored posting or says there is none', async () => {
       const tabId = await seedTab();

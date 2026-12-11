@@ -6,6 +6,8 @@ import background from '../../../src/entrypoints/background';
 import { keepAlive } from '../../../src/lib/keepAlive';
 import { chatJson, chatText, LlmError, testConnection } from '../../../src/lib/llm/client';
 import { importProfileFromTex } from '../../../src/lib/profile/importTex';
+import { getApplication, saveApplications } from '../../../src/lib/storage/applications';
+import { newApplication } from '../../../src/lib/tracker/status';
 import type { AutofillReport, PrepareResult } from '../../../src/lib/types';
 
 vi.mock('../../../src/lib/keepAlive', () => ({ keepAlive: vi.fn((work: Promise<unknown>) => work) }));
@@ -715,6 +717,33 @@ describe('drafts', () => {
     const log = (await browser.storage.local.get('answerLog')).answerLog as { question: string; answer: string; url: string }[];
     expect(log).toHaveLength(1);
     expect(log[0]).toMatchObject({ question: 'Why us?', answer: 'Because payments.', url: URL_FORM });
+  });
+
+  it('draft insert attaches the answer to the tracked job', async () => {
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.deleteDatabase('applykit');
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+    const tracked = newApplication({ title: 'Engineer', company: 'Acme', postingUrl: 'https://jobs.example.com' });
+    const other = newApplication({ title: 'Designer', company: 'Acme', postingUrl: 'https://jobs.example.com/jobs/2' });
+    await saveApplications([tracked, other]);
+    const tab = await browser.tabs.create({ url: URL_FORM });
+    const listener = startBackground(async () => ({ ok: true }));
+    const reply = await call(listener, {
+      type: 'draft:insert',
+      tabId: tab.id,
+      frameId: 0,
+      id: 'af-3',
+      question: 'Why us?',
+      text: 'Because payments.',
+      draft: 'Because payments.',
+    });
+    expect(reply).toEqual({ ok: true });
+    const log = (await browser.storage.local.get('answerLog')).answerLog as { at: number }[];
+    const answers = (await getApplication(tracked.id))?.answers;
+    expect(answers).toEqual([{ question: 'Why us?', answer: 'Because payments.', at: log[0]?.at }]);
+    expect((await getApplication(other.id))?.answers).toEqual([]);
   });
 
   it('a failed insert replies with the reason and logs nothing', async () => {
