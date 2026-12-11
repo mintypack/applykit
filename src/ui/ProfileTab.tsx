@@ -11,13 +11,16 @@ interface TextFieldProps {
   onChange: (value: string) => void;
   onBlur: () => void;
   type?: string;
+  list?: string;
 }
 
-function TextField({ label, value, onChange, onBlur, type = 'text' }: TextFieldProps) {
+const JOB_SOURCES = ['LinkedIn', 'Indeed', 'Handshake', 'Company website', 'Referral'];
+
+function TextField({ label, value, onChange, onBlur, type = 'text', list }: TextFieldProps) {
   return (
     <label className="field">
       <span>{label}</span>
-      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
+      <input type={type} list={list} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
     </label>
   );
 }
@@ -25,7 +28,7 @@ function TextField({ label, value, onChange, onBlur, type = 'text' }: TextFieldP
 const DATE_HINT = 'Use YYYY-MM, like 2024-06';
 
 // Passes on only an empty or YYYY-MM date; other text stays in the box with a hint and is never saved
-function DateField({ label, value, onChange, onBlur }: Omit<TextFieldProps, 'type'>) {
+function DateField({ label, value, onChange, onBlur }: Omit<TextFieldProps, 'type' | 'list'>) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -273,6 +276,18 @@ export function ProfileTab() {
         {field('Preferred name', (p) => p.preferredName, (p, v) => (p.preferredName = v))}
         {field('Email', (p) => p.email, (p, v) => (p.email = v), 'email')}
         {field('Phone', (p) => p.phone, (p, v) => (p.phone = v), 'tel')}
+        <TextField
+          label="Where I usually find jobs"
+          list="job-source-options"
+          value={profile.jobSource}
+          onChange={(value) => edit((draft) => (draft.jobSource = value))}
+          onBlur={save}
+        />
+        <datalist id="job-source-options">
+          {JOB_SOURCES.map((source) => (
+            <option key={source} value={source} />
+          ))}
+        </datalist>
       </section>
 
       <section className="section">

@@ -16,6 +16,7 @@ const NOT_THE_APPLICANT = /\b(birth|citizenship|extension|alternate|alternative|
 // Sections that collect someone else's contact details
 const OTHER_PERSON_SECTION = /reference|emergency/i;
 const MAX_RULE_LABEL_WORDS = 6;
+const HOW_DID_YOU_HEAR = /how did you (hear|find|learn) about|where did you (hear|find|learn) about|how did you hear/i;
 
 // Ordered: the first matching rule wins, so specific rules come before general ones
 const RULES: Rule[] = [
@@ -41,7 +42,19 @@ function findOption(options: string[], value: string, pairStates: boolean): stri
   return options.find((option) => forms.includes(option.trim().toLowerCase())) ?? null;
 }
 
+// A how-did-you-hear question answered from the job source; no option that matches leaves the field pending
+function matchJobSource(field: ScannedField, profile: Profile): { value: FillValue; path: string } | null {
+  const source = getProfileValue(profile, 'jobSource');
+  if (source === null) return null;
+  if (!CHOICE_KINDS.includes(field.kind)) return { value: { kind: 'text', text: source }, path: 'jobSource' };
+  const option = field.options.find((o) => o === source) ?? findOption(field.options, source, false);
+  return option === null ? null : { value: { kind: 'option', option }, path: 'jobSource' };
+}
+
 export function matchRule(field: ScannedField, profile: Profile): { value: FillValue; path: string } | null {
+  if (HOW_DID_YOU_HEAR.test(field.label) && TEXT_AND_CHOICE_KINDS.includes(field.kind) && !OTHER_PERSON_SECTION.test(field.section)) {
+    return matchJobSource(field, profile);
+  }
   const label = field.label.toLowerCase();
   // Questions and long labels go to the model, since a contact word in them rarely asks for the contact itself
   if (label.includes('?') || label.split(/\s+/).length > MAX_RULE_LABEL_WORDS) return null;

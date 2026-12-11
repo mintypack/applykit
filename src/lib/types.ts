@@ -31,6 +31,7 @@ export interface Profile {
   firstName: string;
   lastName: string;
   preferredName: string;
+  jobSource: string; // where the applicant usually finds jobs, '' = unset
   email: string;
   phone: string;
   address: { line1: string; city: string; state: string; postalCode: string; country: string };

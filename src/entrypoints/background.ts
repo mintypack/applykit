@@ -3,6 +3,7 @@ import { listen, sendToFrame } from '@/lib/messaging';
 import { LlmError, testConnection } from '@/lib/llm/client';
 import { mapWithLlm } from '@/lib/autofill/mapping';
 import { runInTab } from '@/lib/autofill/dispatch';
+import { detectSource } from '@/lib/autofill/source';
 import { getProfile } from '@/lib/storage/profile';
 import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/resumes';
 import { getSettings } from '@/lib/storage/settings';
@@ -27,6 +28,30 @@ type StoredReport = AutofillReport & { url: string };
 
 function reportKey(tabId: number): string {
   return `report:${tabId}`;
+}
+
+// The job board a tab's link named, kept with the host it was seen on
+interface StoredSource {
+  value: string;
+  host: string;
+}
+
+function sourceKey(tabId: number): string {
+  return `source:${tabId}`;
+}
+
+// Stores a source found in the URL; a new host with no source drops the old one, the same host keeps it
+async function trackSource(tabId: number, url: string): Promise<void> {
+  const key = sourceKey(tabId);
+  const detected = detectSource(url);
+  const host = new URL(url).host;
+  if (detected !== null) {
+    const stored: StoredSource = { value: detected, host };
+    await browser.storage.session.set({ [key]: stored });
+    return;
+  }
+  const previous = (await browser.storage.session.get(key))[key] as StoredSource | undefined;
+  if (previous && previous.host !== host) await browser.storage.session.remove(key);
 }
 
 async function tabUrl(tabId: number): Promise<string | undefined> {
@@ -55,16 +80,18 @@ async function injectContentScript(tabId: number, frameId: number): Promise<void
 async function runAutofill(tabId: number, resumeId: string | null): Promise<AutofillReport> {
   const [settings, profile, defaultResume] = await Promise.all([getSettings(), getProfile(), getDefaultResume()]);
   const resolvedResumeId = resumeId ?? defaultResume?.id ?? null;
+  const sourceEntry = (await browser.storage.session.get(sourceKey(tabId)))[sourceKey(tabId)] as StoredSource | undefined;
+  const runProfile = { ...profile, jobSource: sourceEntry?.value ?? profile.jobSource };
   const startUrl = await tabUrl(tabId);
   const report = await runInTab({
     frames: async () => {
       const frames = (await browser.webNavigation.getAllFrames({ tabId })) ?? [];
       return frames.map(({ frameId, url }) => ({ frameId, url }));
     },
-    prepare: (frameId) => sendToFrame(tabId, frameId, 'frame:prepare', { profile, resumeId: resolvedResumeId, frameId }),
+    prepare: (frameId) => sendToFrame(tabId, frameId, 'frame:prepare', { profile: runProfile, resumeId: resolvedResumeId, frameId }),
     apply: (frameId, results) => sendToFrame(tabId, frameId, 'frame:apply', { results }),
     inject: (frameId) => injectContentScript(tabId, frameId),
-    map: (fields) => keepAlive(mapWithLlm(settings, fields, profile)),
+    map: (fields) => keepAlive(mapWithLlm(settings, fields, runProfile)),
     log: (message, error) => logFailure(message, error),
   });
   // A run that ends after the tab moved to another page would store a report for the wrong page
@@ -139,11 +166,17 @@ export default defineBackground(() => {
   browser.webNavigation.onCommitted.addListener((details) => {
     if (details.frameId !== 0) return;
     browser.storage.session.remove(reportKey(details.tabId)).catch((error: unknown) => logFailure('could not clear the report', error));
+    trackSource(details.tabId, details.url).catch((error: unknown) => logFailure('could not track the job source', error));
+  });
+
+  browser.tabs.onRemoved.addListener((tabId) => {
+    browser.storage.session.remove(sourceKey(tabId)).catch((error: unknown) => logFailure('could not clear the job source', error));
   });
 
   // Single-page forms can change step with history.pushState, which onCommitted does not see
   browser.webNavigation.onHistoryStateUpdated.addListener((details) => {
     if (details.frameId !== 0) return;
+    trackSource(details.tabId, details.url).catch((error: unknown) => logFailure('could not track the job source', error));
     return clearReportOnNewPath(details.tabId, details.url).catch((error: unknown) => logFailure('could not clear the report', error));
   });
 

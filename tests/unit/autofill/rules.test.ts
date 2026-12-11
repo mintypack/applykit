@@ -240,3 +240,25 @@ describe('matchRule', () => {
     expect(matched).toEqual(EXPECTED[name]);
   });
 });
+
+describe('how did you hear', () => {
+  const sourceOptions = ['Select One', 'Agency', 'Indeed', 'Linkedin', 'Other'];
+  const linkedIn: Profile = { ...profile, jobSource: 'LinkedIn' };
+
+  it('picks Linkedin for LinkedIn', () => {
+    const f = field('How Did You Hear About Us?', 'combobox', sourceOptions);
+    expect(matchRule(f, linkedIn)).toEqual({ path: 'jobSource', value: { kind: 'option', option: 'Linkedin' } });
+  });
+
+  it('fills a text field and survives the question guard', () => {
+    expect(matchRule(field('Where did you hear about this role?'), linkedIn)).toEqual({
+      path: 'jobSource',
+      value: { kind: 'text', text: 'LinkedIn' },
+    });
+  });
+
+  it('stays pending when no option matches or the source is unset', () => {
+    expect(matchRule(field('How did you hear about us?', 'select', ['Agency', 'Other']), linkedIn)).toBeNull();
+    expect(matchRule(field('How did you hear about us?', 'select', sourceOptions), profile)).toBeNull();
+  });
+});

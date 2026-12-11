@@ -7,6 +7,7 @@ export const EMPTY_PROFILE: Profile = {
   firstName: '',
   lastName: '',
   preferredName: '',
+  jobSource: '',
   email: '',
   phone: '',
   address: { line1: '', city: '', state: '', postalCode: '', country: '' },

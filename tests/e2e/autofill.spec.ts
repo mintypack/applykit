@@ -16,6 +16,7 @@ const PROFILE: Profile = {
   firstName: 'Ada',
   lastName: 'Lovelace',
   preferredName: 'Countess',
+  jobSource: '',
   email: 'ada@example.com',
   phone: '555-0100',
   address: { line1: '1 Analytical Way', city: 'London', state: 'CA', postalCode: '94000', country: 'United States' },

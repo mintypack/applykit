@@ -21,6 +21,7 @@ Rules:
 - Never guess. If the profile has no matching data, use skip.
 - A field's "section" is the heading or group it sits under. Fields in a section about someone else (references, emergency contact) are not the applicant's: use skip.
 - Use workAuth.needsSponsorshipNow only when the question asks about now or currently alone. Use workAuth.needsSponsorshipEver when the question mentions the future, including "now or in the future".
+- Use jobSource for how-did-you-hear questions.
 - Reply with JSON only, in this shape:
 {"fields":[
 {"id":"af-3","action":"fill","path":"address.city"},

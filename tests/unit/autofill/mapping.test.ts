@@ -304,6 +304,12 @@ describe('validateMapping', () => {
     });
   });
 
+  it('mapping offers jobSource', () => {
+    const messages = buildMappingPrompt([field('af-1', 'City')], profile);
+    expect(messages[1]!.content.split('Profile:')[0]!.split('\n')).toContain('jobSource');
+    expect(messages[0]!.content).toContain('Use jobSource for how-did-you-hear questions.');
+  });
+
   it('offers both virtual sponsorship paths and not the raw enum', () => {
     const user = buildMappingPrompt([field('af-1', 'City')], profile)[1]!.content;
     const paths = user.split('Profile:')[0]!.split('\n');

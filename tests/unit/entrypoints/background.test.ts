@@ -149,4 +149,62 @@ describe('background', () => {
     } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
     expect(await storedReport(5)).toMatchObject({ url: 'https://wd5.example.com/apply/step-1?x=1' });
   });
+
+  describe('job source', () => {
+    async function storedSource(tabId: number): Promise<unknown> {
+      return (await browser.storage.session.get(`source:${tabId}`))[`source:${tabId}`];
+    }
+
+    async function commit(tabId: number, url: string): Promise<void> {
+      await fakeBrowser.webNavigation.onCommitted.trigger({ tabId, frameId: 0, url } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    }
+
+    it('run uses the tab source over the profile default', async () => {
+      const tab = await browser.tabs.create({ url: 'https://jobs.example.com/apply' });
+      setFrames([{ frameId: 0, url: 'https://jobs.example.com/apply' }]);
+      await browser.storage.local.set({ profile: { jobSource: 'Referral' } });
+      await browser.storage.session.set({ [`source:${tab.id}`]: { value: 'LinkedIn', host: 'jobs.example.com' } });
+      const prepared: Array<{ profile: { jobSource: string } }> = [];
+      const listener = startBackground(async (_tabId, message) => {
+        if (message.type !== 'frame:prepare') return { filled: [], toCheck: [], questions: [] };
+        prepared.push(message as unknown as { profile: { jobSource: string } });
+        return emptyPrepare();
+      });
+      await call(listener, { type: 'autofill:run', tabId: tab.id, resumeId: null });
+      expect(prepared[0]?.profile.jobSource).toBe('LinkedIn');
+
+      await browser.storage.session.remove(`source:${tab.id}`);
+      await call(listener, { type: 'autofill:run', tabId: tab.id, resumeId: null });
+      expect(prepared[1]?.profile.jobSource).toBe('Referral');
+    });
+
+    it('source sticks to the tab across pages', async () => {
+      startBackground(async () => null);
+      await commit(7, 'https://acme.wd1.myworkdayjobs.com/en-US/careers/job/applyManually?source=LinkedIn');
+      await vi.waitFor(async () => expect(await storedSource(7)).toEqual({ value: 'LinkedIn', host: 'acme.wd1.myworkdayjobs.com' }));
+      await commit(7, 'https://acme.wd1.myworkdayjobs.com/en-US/careers/job/apply');
+      await fakeBrowser.webNavigation.onHistoryStateUpdated.trigger({
+        tabId: 7,
+        frameId: 0,
+        url: 'https://acme.wd1.myworkdayjobs.com/en-US/careers/job/apply/step-2',
+      } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(await storedSource(7)).toEqual({ value: 'LinkedIn', host: 'acme.wd1.myworkdayjobs.com' });
+    });
+
+    it('a new site in the same tab drops the old source', async () => {
+      startBackground(async () => null);
+      await commit(7, 'https://acme.wd1.myworkdayjobs.com/apply?source=LinkedIn');
+      await vi.waitFor(async () => expect(await storedSource(7)).toBeDefined());
+      await commit(7, 'https://boards.greenhouse.io/other/jobs/1');
+      await vi.waitFor(async () => expect(await storedSource(7)).toBeUndefined());
+    });
+
+    it('closing the tab drops the source', async () => {
+      startBackground(async () => null);
+      await browser.storage.session.set({ 'source:9': { value: 'Indeed', host: 'jobs.example.com' } });
+      await fakeBrowser.tabs.onRemoved.trigger(9, {} as Parameters<Parameters<typeof browser.tabs.onRemoved.addListener>[0]>[1]);
+      await vi.waitFor(async () => expect(await storedSource(9)).toBeUndefined());
+    });
+  });
 });
