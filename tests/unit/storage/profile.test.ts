@@ -1,0 +1,65 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import {
+  EMPTY_PROFILE,
+  getProfile,
+  getProfileBoolean,
+  getProfileList,
+  getProfileValue,
+  saveProfile,
+} from '../../../src/lib/storage/profile';
+import type { Profile } from '../../../src/lib/types';
+
+const profile: Profile = {
+  ...EMPTY_PROFILE,
+  firstName: 'First',
+  lastName: 'Last',
+  email: 'a@b.co',
+  work: [{ company: 'Acme', title: 'Dev', location: '', start: '2020-01', end: null, description: '' }],
+  workAuth: { authorizedUS: true, needsSponsorship: false },
+  skills: ['Python', 'SQL'],
+};
+
+describe('profile storage', () => {
+  beforeEach(() => fakeBrowser.reset());
+
+  it('returns the empty profile when nothing saved', async () => {
+    expect(await getProfile()).toEqual(EMPTY_PROFILE);
+  });
+
+  it('round-trips a saved profile', async () => {
+    await saveProfile(profile);
+    expect(await getProfile()).toEqual(profile);
+  });
+});
+
+describe('getProfileValue', () => {
+  it('reads array indexes', () => expect(getProfileValue(profile, 'work.0.company')).toBe('Acme'));
+  it('maps booleans to Yes/No', () => {
+    expect(getProfileValue(profile, 'workAuth.authorizedUS')).toBe('Yes');
+    expect(getProfileValue(profile, 'workAuth.needsSponsorship')).toBe('No');
+  });
+  it('returns null for null booleans', () => {
+    expect(getProfileValue(EMPTY_PROFILE, 'workAuth.authorizedUS')).toBeNull();
+  });
+  it('returns null for empty strings', () => expect(getProfileValue(profile, 'eeo.veteran')).toBeNull());
+  it('returns null for missing paths', () => expect(getProfileValue(profile, 'links.nope')).toBeNull());
+  it('builds fullName', () => {
+    expect(getProfileValue(profile, 'fullName')).toBe('First Last');
+    expect(getProfileValue({ ...profile, lastName: '' }, 'fullName')).toBeNull();
+  });
+  it('joins string arrays', () => {
+    expect(getProfileValue(profile, 'skills')).toBe('Python, SQL');
+    expect(getProfileValue(EMPTY_PROFILE, 'skills')).toBeNull();
+  });
+});
+
+describe('getProfileBoolean', () => {
+  it('returns the raw boolean', () => expect(getProfileBoolean(profile, 'workAuth.needsSponsorship')).toBe(false));
+  it('returns null for non-booleans', () => expect(getProfileBoolean(profile, 'email')).toBeNull());
+});
+
+describe('getProfileList', () => {
+  it('returns the array', () => expect(getProfileList(profile, 'skills')).toEqual(['Python', 'SQL']));
+  it('returns null when empty', () => expect(getProfileList(EMPTY_PROFILE, 'skills')).toBeNull());
+});
