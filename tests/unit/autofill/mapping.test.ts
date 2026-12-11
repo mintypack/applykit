@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { chatJson } from '../../../src/lib/llm/client';
 import { buildMappingPrompt, mapWithLlm, validateMapping } from '../../../src/lib/autofill/mapping';
 import { EMPTY_PROFILE } from '../../../src/lib/storage/profile';
@@ -498,8 +499,21 @@ describe('buildMappingPrompt', () => {
 describe('mapWithLlm', () => {
   beforeEach(() => {
     vi.mocked(chatJson).mockReset();
+    fakeBrowser.reset();
   });
 
+  it('mapping gets only manual notes', async () => {
+    const note = (id: string, text: string, source: 'manual' | 'style') => ({ id, text, source, at: 1 });
+    await fakeBrowser.storage.local.set({
+      memory: { notes: [note('1', 'Manual fact', 'manual'), note('2', 'Style fact', 'style')], answers: [] },
+    });
+    vi.mocked(chatJson).mockResolvedValueOnce({ fields: [] });
+    const settings = { baseUrl: 'http://x', apiKey: '', model: 'm', effort: { autofill: null, answers: null, tailoring: null }, instructions: { answers: '', coverLetters: '', tailoring: '' } };
+    await mapWithLlm(settings, [field('af-1', 'City')], profile);
+    const sent = vi.mocked(chatJson).mock.calls[0]?.[2] ?? [];
+    expect(sent[0]?.content).toContain('- Manual fact');
+    expect(sent[0]?.content).not.toContain('Style fact');
+  });
 
   it('sends the prompt to the autofill group and validates the reply', async () => {
     vi.mocked(chatJson).mockResolvedValueOnce({ fields: [{ id: 'af-1', action: 'fill', path: 'address.city' }] });

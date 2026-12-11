@@ -4,6 +4,7 @@ import { LlmError, testConnection } from '@/lib/llm/client';
 import { mapWithLlm } from '@/lib/autofill/mapping';
 import { runInTab } from '@/lib/autofill/dispatch';
 import { detectSource } from '@/lib/autofill/source';
+import { addNote } from '@/lib/storage/memory';
 import { getProfile } from '@/lib/storage/profile';
 import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/resumes';
 import { getSettings } from '@/lib/storage/settings';
@@ -141,6 +142,14 @@ export default defineBackground(() => {
       'profile:importTex': async ({ tex }) => {
         try {
           return { ok: true, profile: await keepAlive(importProfileFromTex(await getSettings(), tex)) };
+        } catch (error) {
+          return { ok: false, message: error instanceof Error ? error.message : String(error) };
+        }
+      },
+      'memory:addNote': async ({ text, source }) => {
+        try {
+          await addNote(text, source);
+          return { ok: true };
         } catch (error) {
           return { ok: false, message: error instanceof Error ? error.message : String(error) };
         }

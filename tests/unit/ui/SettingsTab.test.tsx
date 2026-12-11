@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { getSettings } from '../../../src/lib/storage/settings';
 import { SettingsTab } from '../../../src/ui/SettingsTab';
@@ -21,6 +22,27 @@ describe('SettingsTab', () => {
     fireEvent.change(select, { target: { value: '' } });
     fireEvent.blur(select);
     await waitFor(async () => expect((await getSettings()).effort.tailoring).toBeNull());
+  });
+
+  it("MemorySection shows the reply's message", async () => {
+    vi.spyOn(browser.runtime, 'sendMessage').mockImplementation(async () => ({ ok: false, message: 'Memory is full' }));
+    render(<SettingsTab />);
+    fireEvent.change(await screen.findByLabelText('New note'), { target: { value: 'Something' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+    expect(await screen.findByText('Memory is full')).toBeTruthy();
+  });
+
+  it('MemorySection lists notes and saved answers', async () => {
+    await fakeBrowser.storage.local.set({
+      memory: {
+        notes: [{ id: 'n1', text: 'Likes plain words', source: 'manual', at: 1 }],
+        answers: [{ id: 'a1', question: 'Why us?', section: 'Extra', key: 'k', answer: 'Good fit', at: 1 }],
+      },
+    });
+    render(<SettingsTab />);
+    expect(await screen.findByText('Likes plain words')).toBeTruthy();
+    expect(screen.getByText('Why us?')).toBeTruthy();
+    expect(screen.getByText('Good fit')).toBeTruthy();
   });
 
   it('masks the API key', async () => {

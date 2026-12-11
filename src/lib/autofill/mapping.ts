@@ -1,4 +1,6 @@
 import { chatJson, type ChatMessage } from '../llm/client';
+import { withMemory } from '../llm/memoryPrompt';
+import { getMemory } from '../storage/memory';
 import { currentJob, getProfileBoolean, getProfileList, getProfileValue } from '../storage/profile';
 import { otherStateSpellings } from './states';
 import type { FillValue, MappingResult, Profile, ScannedField, Settings } from '../types';
@@ -253,6 +255,8 @@ export function validateMapping(raw: unknown, fields: ScannedField[], profile: P
 }
 
 export async function mapWithLlm(settings: Settings, fields: ScannedField[], profile: Profile): Promise<MappingResult[]> {
-  const raw = await chatJson(settings, 'autofill', buildMappingPrompt(fields, profile));
+  const { notes } = await getMemory();
+  const manual = notes.filter((n) => n.source === 'manual');
+  const raw = await chatJson(settings, 'autofill', withMemory(buildMappingPrompt(fields, profile), manual));
   return validateMapping(raw, fields, profile);
 }

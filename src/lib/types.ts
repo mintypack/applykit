@@ -139,6 +139,34 @@ export interface AutofillReport {
   at: number;
 }
 
+export interface MemoryNote {
+  id: string;
+  text: string;
+  source: 'style' | 'manual' | 'merge';
+  at: number;
+}
+export interface SavedAnswer {
+  id: string;
+  question: string;
+  section: string;
+  key: string;
+  answer: string;
+  at: number;
+}
+export interface Memory {
+  notes: MemoryNote[];
+  answers: SavedAnswer[];
+}
+export interface RememberedEntry {
+  undoId: string;
+  text: string;
+  at: number;
+  undo:
+    | { kind: 'answer'; key: string; previous: SavedAnswer | null }
+    | { kind: 'note'; id: string }
+    | { kind: 'merge'; previousNotes: MemoryNote[] };
+}
+
 export type FillOutcome = { ok: true } | { ok: false; reason: string };
 
 export interface Posting {

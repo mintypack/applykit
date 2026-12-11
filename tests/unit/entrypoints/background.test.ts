@@ -76,6 +76,15 @@ describe('background', () => {
     expect(vi.mocked(keepAlive).mock.calls.map(([work]) => work)).toEqual([tested, imported]);
   });
 
+  it('memory:addNote replies with the rejection message', async () => {
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'memory:addNote', text: 'Likes plain answers', source: 'manual' })).toEqual({ ok: true });
+    const reply = await call(listener, { type: 'memory:addNote', text: 'x'.repeat(201), source: 'manual' });
+    expect(reply).toEqual({ ok: false, message: 'A note can be at most 200 characters' });
+    const stored = (await fakeBrowser.storage.local.get('memory')).memory as { notes: { text: string }[] };
+    expect(stored.notes.map((n) => n.text)).toEqual(['Likes plain answers']);
+  });
+
   it('rejects a content script sender for panel-only messages', async () => {
     const listener = startBackground(async () => emptyPrepare());
     const pageSender = { id: browser.runtime.id, url: 'https://jobs.example.com/apply', tab: { id: 3 } };

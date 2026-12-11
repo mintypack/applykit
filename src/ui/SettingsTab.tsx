@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { send } from '@/lib/messaging';
+import { MemorySection } from './MemorySection';
 import { getSettings, saveSettings } from '@/lib/storage/settings';
 import type { Effort, Settings, TaskGroup, TestResult } from '@/lib/types';
 
@@ -130,6 +131,8 @@ export function SettingsTab() {
           </label>
         ))}
       </section>
+
+      <MemorySection />
     </div>
   );
 }
