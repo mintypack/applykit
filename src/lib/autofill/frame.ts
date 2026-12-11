@@ -1,5 +1,6 @@
 import type { FilledField, FillOutcome, FillValue, FrameReport, MappingResult, PrepareResult, Profile, ResumePdfWire, ScannedField } from '../types';
 import { fillElement } from './fill';
+import { probeFields } from './probe';
 import { matchRule } from './rules';
 import { scanFields, type ScanOptions, type ScanResult } from './scan';
 
@@ -13,6 +14,7 @@ export interface PrepareInput {
 const CAPTCHA_SRC = /recaptcha|hcaptcha|challenges\.cloudflare\.com/;
 const ACCENT = 'oklch(0.76 0.08 185)';
 const HIGHLIGHT_MS = 2000;
+const CHANGED_BY_PROBE = 'Opening this list changed it. Check the value.';
 
 let scan: ScanResult | null = null;
 
@@ -52,13 +54,19 @@ async function fillAndRecord(
 }
 
 export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> {
-  scan = scanFields(document, input.scanOptions);
+  const scanned = scanFields(document, input.scanOptions);
+  const probed = await probeFields(scanned.fields, scanned.elements, new Set());
+  scan = { fields: probed.fields, elements: scanned.elements };
   const report = emptyReport();
   const pending: ScannedField[] = [];
   let resumeFile: Promise<File | undefined> | null = null;
 
   for (const field of scan.fields) {
     if (field.hasValue) continue;
+    if (probed.changed.includes(field.id)) {
+      report.toCheck.push({ id: field.id, label: field.label, reason: CHANGED_BY_PROBE });
+      continue;
+    }
     const match = matchRule(field, input.profile);
     if (!match) {
       pending.push(field);

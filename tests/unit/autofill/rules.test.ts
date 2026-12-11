@@ -18,7 +18,7 @@ const profile: Profile = {
 };
 
 function field(label: string, kind: FieldKind = 'text', options: string[] = [], section = ''): ScannedField {
-  return { id: 'af-1', label, kind, options, required: false, maxLength: null, hasValue: false, section };
+  return { id: 'af-1', label, kind, options, required: false, maxLength: null, hasValue: false, section, typeable: false };
 }
 
 const matches: Array<[string, string, string, string]> = [
@@ -212,6 +212,17 @@ describe('matchRule', () => {
   it('returns null when no option matches the profile value', () => {
     expect(matchRule(field('Country', 'select', ['Canada', 'Mexico']), profile)).toBeNull();
     expect(matchRule(field('Country', 'radio'), profile)).toBeNull();
+  });
+
+  it('matchRule does not fill a choice field with no matching option', () => {
+    const typeable: ScannedField = { ...field('Country', 'combobox', ['Canada', 'Mexico']), typeable: true };
+    expect(matchRule(typeable, profile)).toBeNull();
+    expect(matchRule(field('Country', 'combobox', ['Canada', 'Mexico']), profile)).toBeNull();
+  });
+
+  it('Country Phone Code is not the phone number', () => {
+    expect(matchRule(field('Country Phone Code'), profile)).toBeNull();
+    expect(matchRule(field('Country Phone Code', 'combobox', ['+1', '555-0100']), profile)).toBeNull();
   });
 
   it('returns null when the profile value is empty', () => {

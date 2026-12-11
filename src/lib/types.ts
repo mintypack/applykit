@@ -84,6 +84,7 @@ export interface ScannedField {
   maxLength: number | null;
   hasValue: boolean;
   section: string; // heading or group label the field sits under; '' when none or equal to the label
+  typeable: boolean; // the first element is an input, so a combobox can be filtered by typing
 }
 
 export type FillValue =

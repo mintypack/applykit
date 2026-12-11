@@ -16,8 +16,8 @@ const profile: Profile = {
   skills: ['Python', 'TypeScript'],
 };
 
-function field(id: string, label: string, kind: FieldKind = 'text', options: string[] = []): ScannedField {
-  return { id, label, kind, options, required: false, maxLength: null, hasValue: false, section: '' };
+function field(id: string, label: string, kind: FieldKind = 'text', options: string[] = [], typeable = false): ScannedField {
+  return { id, label, kind, options, required: false, maxLength: null, hasValue: false, section: '', typeable };
 }
 
 function run(raw: unknown, fields: ScannedField[], p: Profile = profile) {
@@ -56,6 +56,24 @@ describe('validateMapping', () => {
     const results = run(
       [{ id: 'af-1', action: 'fill', path: 'address.country' }],
       [field('af-1', 'Country', 'select', ['Canada', 'Mexico'])],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: "Profile value isn't one of the options" }]);
+  });
+
+  it('mapFill types a model answer missing from a typeable combobox', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'address.state' }],
+      [field('af-1', 'State', 'combobox', ['Ohio', 'Oregon'], true)],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'MI', alternatives: ['Michigan'] }, path: 'address.state' },
+    ]);
+  });
+
+  it('a non-typeable dropdown with no matching option goes to check', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'address.country' }],
+      [field('af-1', 'Country', 'combobox', ['Canada', 'Mexico'])],
     );
     expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: "Profile value isn't one of the options" }]);
   });

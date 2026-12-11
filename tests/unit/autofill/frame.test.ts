@@ -111,6 +111,54 @@ describe('prepareFrame', () => {
   });
 });
 
+describe('prepareFrame with lazy dropdowns', () => {
+  // Generic markup written for these tests, not Workday markup: the list loads its options on click
+  function lazyState(): { button: HTMLButtonElement; list: HTMLElement } {
+    document.body.innerHTML = `
+      <label for="state">State</label>
+      <button id="state" type="button" aria-haspopup="listbox" aria-controls="state-list"></button>
+      <ul id="state-list" role="listbox"></ul>`;
+    const button = document.querySelector<HTMLButtonElement>('#state') as HTMLButtonElement;
+    const list = document.querySelector<HTMLElement>('#state-list') as HTMLElement;
+    button.addEventListener('click', () => {
+      list.innerHTML = '<li role="option">Ohio</li><li role="option">Michigan</li>';
+    });
+    list.addEventListener('click', (event) => {
+      button.textContent = (event.target as Element).textContent;
+      list.innerHTML = '';
+    });
+    button.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') list.innerHTML = '';
+    });
+    return { button, list };
+  }
+
+  it('probed options reach the rules', async () => {
+    const { button } = lazyState();
+    const withState: Profile = { ...profile, address: { ...profile.address, state: 'MI' } };
+    const { report, pending } = await prepareFrame({ profile: withState, resumeId: null, getResume: async () => null, scanOptions });
+    expect(report.filled).toEqual([expect.objectContaining({ label: 'State', source: 'rule' })]);
+    expect(pending).toEqual([]);
+    expect(button.textContent).toBe('Michigan');
+  });
+
+  it('a list that changes when opened goes to check', async () => {
+    const { button, list } = lazyState();
+    button.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') button.textContent = 'Ohio';
+    });
+    list.addEventListener('click', () => {
+      throw new Error('no option is clicked');
+    });
+    const withState: Profile = { ...profile, address: { ...profile.address, state: 'MI' } };
+    const { report, pending } = await prepareFrame({ profile: withState, resumeId: null, getResume: async () => null, scanOptions });
+    expect(report.toCheck).toEqual([expect.objectContaining({ label: 'State', reason: 'Opening this list changed it. Check the value.' })]);
+    expect(report.filled).toEqual([]);
+    expect(pending).toEqual([]);
+    expect(button.textContent).toBe('Ohio');
+  });
+});
+
 describe('applyMapping', () => {
   async function prepared() {
     return prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });

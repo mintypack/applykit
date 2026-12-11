@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { FieldKind, ScannedField } from '../types';
-import { resolveGroupLabel, resolveLabel, resolveOptionLabel, resolveSection } from './labels';
+import { GENERIC_PLACEHOLDER, resolveGroupLabel, resolveLabel, resolveOptionLabel, resolveSection } from './labels';
+import { listboxesOf } from './listbox';
 
 export interface ScanOptions {
   checkGeometry?: boolean;
@@ -13,7 +14,7 @@ export interface ScanResult {
 }
 
 const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
-const PLACEHOLDER_OPTION = /^(select|choose|please|--)/i;
+export const PLACEHOLDER_OPTION = /^(select|choose|please|--)/i;
 const CANDIDATE_SELECTOR = 'input, select, textarea, [role="combobox"], button[aria-haspopup="listbox"]';
 
 let nextId = 1;
@@ -123,14 +124,20 @@ function kindOf(el: Element): FieldKind | null {
   }
 }
 
+export function optionText(option: Element): string {
+  return (option.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+// role=option elements a person could pick: not disabled, not empty and not a placeholder such as "Select One"
+export function offeredOptions(scope: ParentNode): Element[] {
+  return Array.from(scope.querySelectorAll('[role="option"]')).filter((option) => {
+    const text = optionText(option);
+    return option.getAttribute('aria-disabled') !== 'true' && text !== '' && !PLACEHOLDER_OPTION.test(text);
+  });
+}
+
 function listboxOptions(el: Element): string[] {
-  const listboxId = el.getAttribute('aria-controls') ?? el.getAttribute('aria-owns');
-  if (!listboxId) return [];
-  const listbox = (el.getRootNode() as Document | ShadowRoot).querySelector(`[id="${listboxId.replace(/["\\]/g, '\\$&')}"]`);
-  if (!listbox) return [];
-  return Array.from(listbox.querySelectorAll('[role="option"]'))
-    .map((option) => (option.textContent ?? '').replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
+  return listboxesOf(el).flatMap((listbox) => offeredOptions(listbox).map(optionText));
 }
 
 function optionsOf(kind: FieldKind, members: Element[]): string[] {
@@ -168,8 +175,12 @@ function hasValueOf(kind: FieldKind, members: Element[]): boolean {
       return members.some((member) => (member as HTMLInputElement).checked);
     case 'file':
       return ((first as HTMLInputElement).files?.length ?? 0) > 0;
-    case 'combobox':
-      return first instanceof HTMLInputElement && first.value.trim() !== '';
+    case 'combobox': {
+      if (first instanceof HTMLInputElement) return first.value.trim() !== '';
+      if (!(first instanceof HTMLButtonElement)) return false;
+      const shown = optionText(first);
+      return shown !== '' && !GENERIC_PLACEHOLDER.test(shown);
+    }
     default:
       return false;
   }
@@ -248,6 +259,7 @@ export function scanFields(root: Document, opts: ScanOptions = {}): ScanResult {
       maxLength: maxLengthOf(first),
       hasValue: hasValueOf(kind, entry.members),
       section: resolveSection(first, label),
+      typeable: first instanceof HTMLInputElement,
     });
     elements.set(id, entry.members);
   }

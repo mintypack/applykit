@@ -200,6 +200,16 @@ describe('scanFields on custom.html', () => {
     expect(fields.find((field) => field.label === 'I agree to the privacy policy')?.hasValue).toBe(true);
   });
 
+  it('a button trigger showing a choice has a value', () => {
+    document.body.innerHTML = '<label for="state">State</label><button id="state" type="button" aria-haspopup="listbox">Michigan</button>';
+    expect(scanFields(document, { checkGeometry: false }).fields[0]).toMatchObject({ label: 'State', hasValue: true, typeable: false });
+  });
+
+  it('Select One is not a value', () => {
+    document.body.innerHTML = '<label for="state">State</label><button id="state" type="button" aria-haspopup="listbox">Select One</button>';
+    expect(scanFields(document, { checkGeometry: false }).fields[0]).toMatchObject({ label: 'State', hasValue: false });
+  });
+
   it('keeps ids stable across two scans and unique across fields', () => {
     const first = scanFields(document, { checkGeometry: false }).fields.map((field) => field.id);
     const second = scanFields(document, { checkGeometry: false }).fields.map((field) => field.id);

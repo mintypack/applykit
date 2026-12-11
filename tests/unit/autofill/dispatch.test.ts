@@ -6,7 +6,7 @@ import type { FrameReport, MappingResult, PrepareResult, ScannedField } from '..
 const NO_RECEIVER = 'Could not establish connection. Receiving end does not exist.';
 
 function field(id: string, label = id): ScannedField {
-  return { id, label, kind: 'text', options: [], required: false, maxLength: null, hasValue: false, section: '' };
+  return { id, label, kind: 'text', options: [], required: false, maxLength: null, hasValue: false, section: '', typeable: false };
 }
 
 function emptyReport(): FrameReport {

@@ -149,9 +149,13 @@ function mapFill(field: ScannedField, entry: Record<string, unknown>, profile: P
   const text = getProfileValue(profile, path);
   if (text === null) return check(field.id, 'No profile data');
   // Choice fields may list the state in the other spelling
-  const alternatives = OPTION_KINDS.has(field.kind) ? wantedForms(path, text).slice(1) : [];
-  const value: FillValue = alternatives.length > 0 ? { kind: 'text', text, alternatives } : { kind: 'text', text };
-  return fill(field.id, value, path);
+  return fill(field.id, OPTION_KINDS.has(field.kind) ? textValue(path, text) : { kind: 'text', text }, path);
+}
+
+// The profile value as text, with the state's other spelling as an alternative
+function textValue(path: string, text: string): FillValue {
+  const alternatives = wantedForms(path, text).slice(1);
+  return alternatives.length > 0 ? { kind: 'text', text, alternatives } : { kind: 'text', text };
 }
 
 function mapFillToOption(field: ScannedField, path: string, profile: Profile): MappingResult {
@@ -161,6 +165,8 @@ function mapFillToOption(field: ScannedField, path: string, profile: Profile): M
   const loose = field.options.filter((o) => forms.some((form) => containsWholeWord(o, form) || containsWholeWord(form, o)));
   const exact = forms.map((form) => findOption(field.options, form)).find((o) => o !== null) ?? null;
   const option = exact ?? (loose.length === 1 ? (loose[0] ?? null) : null);
+  // A typeable combobox may hold more choices than it listed, so the value is typed and must then match an option exactly
+  if (option === null && field.kind === 'combobox' && field.typeable) return fill(field.id, textValue(path, value), path);
   if (option === null) return check(field.id, "Profile value isn't one of the options");
   return fill(field.id, { kind: 'option', option }, path);
 }

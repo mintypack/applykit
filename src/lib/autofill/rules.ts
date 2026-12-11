@@ -12,7 +12,7 @@ const TEXT_AND_CHOICE_KINDS: FieldKind[] = ['text', 'email', 'tel', 'url', 'text
 const CHOICE_KINDS: FieldKind[] = ['select', 'radio', 'combobox'];
 
 // Labels about someone or something other than the applicant
-const NOT_THE_APPLICANT = /\b(birth|citizenship|extension|alternate|alternative|secondary|country code|dial(ing)? code|type|cover letter|employers?|compan(y|ies)|references?|referr\w*|supervisors?|managers?|school|emergency|spouse|relative)\b/;
+const NOT_THE_APPLICANT = /\b(birth|citizenship|extension|alternate|alternative|secondary|country code|phone code|dial(ing)? code|type|cover letter|employers?|compan(y|ies)|references?|referr\w*|supervisors?|managers?|school|emergency|spouse|relative)\b/;
 // Sections that collect someone else's contact details
 const OTHER_PERSON_SECTION = /reference|emergency/i;
 const MAX_RULE_LABEL_WORDS = 6;

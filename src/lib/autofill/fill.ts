@@ -1,5 +1,7 @@
 import type { FieldKind, FillOutcome, FillValue } from '../types';
 import { resolveOptionLabel } from './labels';
+import { listboxesOf } from './listbox';
+import { offeredOptions } from './scan';
 
 const OPTION_WAIT_MS = 1500;
 const OPTION_POLL_MS = 25;
@@ -36,7 +38,7 @@ function pickFirstMatch<Item>(items: Item[], wanted: string[], textOf: (item: It
   return null;
 }
 
-function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
+export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
   const proto =
     el instanceof HTMLTextAreaElement
       ? HTMLTextAreaElement.prototype
@@ -48,11 +50,12 @@ function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectE
   else el.value = value;
 }
 
-function fire(el: Element, type: string): void {
+export function fire(el: Element, type: string): void {
   el.dispatchEvent(new Event(type, { bubbles: true }));
 }
 
-function mouseSequence(el: Element): void {
+// The pointer and mouse events a real click sends, which open most custom dropdowns
+export function mouseSequence(el: Element): void {
   for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
     const init = { bubbles: true, cancelable: true, composed: true, view: window };
     const event = type === 'pointerdown' && typeof PointerEvent !== 'undefined' ? new PointerEvent(type, init) : new MouseEvent(type, init);
@@ -60,7 +63,7 @@ function mouseSequence(el: Element): void {
   }
 }
 
-function sleep(ms: number): Promise<void> {
+export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -121,22 +124,11 @@ function fillFile(el: HTMLInputElement, file: File | undefined): FillOutcome {
   return { ok: true };
 }
 
-function visibleOptions(scope: ParentNode): Element[] {
-  return Array.from(scope.querySelectorAll('[role="option"]'));
-}
-
-function listboxOf(el: Element): Element | null {
-  const id = el.getAttribute('aria-controls') ?? el.getAttribute('aria-owns');
-  if (!id) return null;
-  return el.ownerDocument.getElementById(id) ?? (el.getRootNode() as Document | ShadowRoot).querySelector(`[id="${id.replace(/["\\]/g, '\\$&')}"]`);
-}
-
-// Options inside the field's listbox, or options that appeared after the dropdown was opened
-function candidateOptions(el: Element, before: Set<Element>): Element[] {
-  const listbox = listboxOf(el);
-  const inListbox = listbox ? visibleOptions(listbox) : [];
+// Options inside the field's listboxes, or options that appeared after the dropdown was opened
+export function candidateOptions(el: Element, before: Set<Element>): Element[] {
+  const inListbox = listboxesOf(el).flatMap(offeredOptions);
   if (inListbox.length > 0) return inListbox;
-  return visibleOptions(el.ownerDocument).filter((option) => !before.has(option));
+  return offeredOptions(el.ownerDocument).filter((option) => !before.has(option));
 }
 
 // Opens the list and waits for an option matching any of the spellings; null when none shows up
@@ -151,7 +143,7 @@ async function findComboboxOption(el: Element, before: Set<Element>, wanted: str
 }
 
 async function fillCombobox(el: Element, wanted: string[]): Promise<FillOutcome> {
-  const before = new Set(visibleOptions(el.ownerDocument));
+  const before = new Set(el.ownerDocument.querySelectorAll('[role="option"]'));
   const priorText = el instanceof HTMLInputElement ? el.value : '';
   mouseSequence(el);
   // An input is filtered by typing each spelling in turn; any other trigger just lists its options
