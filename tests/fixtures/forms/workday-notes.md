@@ -49,6 +49,7 @@ Observed on one live Workday tenant (renamed Acme) on 2026-12-10 and 2026-12-11,
 - Long question text is in `richText` blocks inside the legend. Over 200 characters was replaced with "Long text removed." in the captures.
 - This tenant asks no sponsorship question.
 - Terms: `formField-acceptTermsAndAgreements` holds an `input[type=checkbox]` whose own `label[for]` reads "I agree to the Terms & Conditions and Privacy Policy". The group heading reads "Terms and Conditions".
+- A second tenant's terms box reads "I have read and agree to the Terms and Conditions ...", observed 2026-12-11.
 
 ## Navigation
 

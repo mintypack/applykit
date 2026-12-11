@@ -24,7 +24,7 @@ export const ACCENT = 'oklch(0.76 0.08 185)';
 const HIGHLIGHT_MS = 2000;
 const CHANGED_BY_PROBE = 'Opening this list changed it. Check the value.';
 // A box whose own label agrees to terms or a privacy policy
-const TERMS = /\bI (agree|accept)\b.*\b(terms|privacy policy)\b/i;
+const TERMS = /\bI (have read(, understand,?)? (and )?)?(agree|accept)\b.*\b(terms|privacy policy)\b/i;
 
 let scan: ScanResult | null = null;
 let workday = false;

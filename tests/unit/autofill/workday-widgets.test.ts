@@ -303,6 +303,27 @@ describe('Terms checkbox', () => {
     expect(report.filled.map((f) => f.label)).toEqual(['Ticked: I agree to the terms']);
   });
 
+  it('ticks a terms box worded "I have read and agree"', async () => {
+    const label = 'I have read and agree to the Terms and Conditions and the arbitration agreement';
+    document.body.innerHTML = `<form><input type="checkbox" id="agree"><label for="agree">${label}</label></form>`;
+    const report = await prepare();
+    expect(el<HTMLInputElement>('#agree').checked).toBe(true);
+    expect(report.filled.map((f) => f.label)).toEqual([`Ticked: ${label}`]);
+  });
+
+  it('ticks a terms box worded "I have read, understand and accept"', async () => {
+    document.body.innerHTML = `<form><input type="checkbox" id="agree"><label for="agree">I have read, understand and accept the Terms of Service</label></form>`;
+    await prepare();
+    expect(el<HTMLInputElement>('#agree').checked).toBe(true);
+  });
+
+  it('leaves a newsletter box that mentions accepting terms without an I lead-in', async () => {
+    document.body.innerHTML = `<form><input type="checkbox" id="news"><label for="news">Subscribe to our newsletter and accept terms</label></form>`;
+    const report = await prepare();
+    expect(el<HTMLInputElement>('#news').checked).toBe(false);
+    expect(report.filled).toEqual([]);
+  });
+
   it('synthetic, not Workday markup: a box whose label wraps it is left for the owner', async () => {
     document.body.innerHTML = `<form><label><input type="checkbox" name="privacy" value="yes" /> I agree to the privacy policy</label></form>`;
     const report = await prepare();
