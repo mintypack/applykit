@@ -4,6 +4,7 @@ import type { FillValue, MappingResult, Profile, ScannedField, Settings } from '
 
 const BOOLEAN_PATHS = new Set(['workAuth.authorizedUS', 'workAuth.needsSponsorship']);
 // Arrays of objects are sent as context but cannot be fill paths
+const OPTION_KINDS = new Set(['select', 'radio', 'combobox']);
 const OBJECT_LIST_PATHS = new Set(['work', 'education']);
 
 const SYSTEM_PROMPT = `You map job application form fields to the applicant's profile. You only point at data; you never write values.
@@ -100,9 +101,25 @@ function mapFill(field: ScannedField, entry: Record<string, unknown>, profile: P
     if (checked === null) return check(field.id, 'No profile data');
     return fill(field.id, { kind: 'check', checked }, path);
   }
+  if (OPTION_KINDS.has(field.kind) && field.options.length > 0) {
+    if (BOOLEAN_PATHS.has(path)) return mapBooleanChoice(field, path, profile);
+    return mapFillToOption(field, path, profile);
+  }
   const text = getProfileValue(profile, path);
   if (text === null) return check(field.id, 'No profile data');
   return fill(field.id, { kind: 'text', text }, path);
+}
+
+function mapFillToOption(field: ScannedField, path: string, profile: Profile): MappingResult {
+  const value = getProfileValue(profile, path);
+  if (value === null) return check(field.id, 'No profile data');
+  const lower = value.toLowerCase();
+  const option =
+    findOption(field.options, value) ??
+    field.options.find((o) => o.toLowerCase().includes(lower) || lower.includes(o.toLowerCase())) ??
+    null;
+  if (option === null) return check(field.id, "Profile value isn't one of the options");
+  return fill(field.id, { kind: 'option', option }, path);
 }
 
 function mapBooleanChoice(field: ScannedField, path: string, profile: Profile): MappingResult {

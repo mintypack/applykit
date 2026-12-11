@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { buildMappingPrompt, validateMapping } from '../../../src/lib/autofill/mapping';
+import { describe, expect, it, vi } from 'vitest';
+import { chatJson } from '../../../src/lib/llm/client';
+import { buildMappingPrompt, mapWithLlm, validateMapping } from '../../../src/lib/autofill/mapping';
 import { EMPTY_PROFILE } from '../../../src/lib/storage/profile';
 import type { FieldKind, Profile, ScannedField } from '../../../src/lib/types';
+
+vi.mock('../../../src/lib/llm/client', () => ({ chatJson: vi.fn() }));
 
 const profile: Profile = {
   ...EMPTY_PROFILE,
@@ -36,6 +39,34 @@ describe('validateMapping', () => {
     );
     expect(results).toEqual([
       { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'United States' }, path: 'address.country' },
+    ]);
+  });
+
+  it('resolves fill on a select with options to the form option', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'address.country' }],
+      [field('af-1', 'Country', 'select', ['Canada', 'United States'])],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'United States' }, path: 'address.country' },
+    ]);
+  });
+
+  it('checks fill on a select when no option matches the profile value', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'address.country' }],
+      [field('af-1', 'Country', 'select', ['Canada', 'Mexico'])],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: "Profile value isn't one of the options" }]);
+  });
+
+  it('resolves fill on a boolean path against Yes and No options', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'workAuth.needsSponsorship' }],
+      [field('af-1', 'Need sponsorship?', 'radio', ['Yes', 'No'])],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'No' }, path: 'workAuth.needsSponsorship' },
     ]);
   });
 
@@ -230,6 +261,30 @@ describe('buildMappingPrompt', () => {
     for (const needle of ['af-1', 'City', 'af-2', 'Gender', 'Male', 'address.city', 'fullName', 'skills', 'eeo.gender']) {
       expect(text).toContain(needle);
     }
-    expect(text).not.toContain('"work.');
+  });
+
+  it('keeps work and education out of the path index', () => {
+    const withHistory: Profile = {
+      ...profile,
+      work: [{ company: 'Acme', title: 'Dev', location: '', start: '2020-01', end: null, description: '' }],
+      education: [{ school: 'MIT', degree: 'BS', field: 'CS', start: '2015-09', end: '2019-06', gpa: '' }],
+    };
+    const user = buildMappingPrompt([field('af-1', 'City')], withHistory)[1]?.content ?? '';
+    const index = user.split('\n\n')[0]?.split('\n') ?? [];
+    expect(index).toContain('address.city');
+    expect(index.filter((l) => /^(work|education)\b/.test(l))).toEqual([]);
+  });
+});
+
+describe('mapWithLlm', () => {
+  it('sends the prompt to the autofill group and validates the reply', async () => {
+    vi.mocked(chatJson).mockResolvedValueOnce({ fields: [{ id: 'af-1', action: 'fill', path: 'address.city' }] });
+    const settings = { baseUrl: 'http://x', apiKey: '', model: 'm', effort: { autofill: null, answers: null, tailoring: null }, instructions: { answers: '', coverLetters: '', tailoring: '' } };
+    const fields = [field('af-1', 'City')];
+    const results = await mapWithLlm(settings, fields, profile);
+    expect(chatJson).toHaveBeenCalledWith(settings, 'autofill', buildMappingPrompt(fields, profile));
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'Detroit' }, path: 'address.city' },
+    ]);
   });
 });
