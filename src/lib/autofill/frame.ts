@@ -4,7 +4,7 @@ import { labelForText } from './labels';
 import { armLearning, disarmLearning, type OnLearn } from './learn';
 import { probeFields } from './probe';
 import { matchRule } from './rules';
-import { mergeScan, scanFields, type ScanOptions, type ScanResult } from './scan';
+import { hiddenByStyle, mergeScan, scanFields, type ScanOptions, type ScanResult } from './scan';
 import { isWorkday } from './workday/detect';
 import { fillRows, ROW_SECTIONS } from './workday/rows';
 import { fillWidget, ownerOnlyReason, scanExtra, workdayLabel } from './workday/widgets';
@@ -95,6 +95,13 @@ function withoutRows(scanned: ScanResult, owned: Set<Element>): ScanResult {
   return { fields, elements: new Map(fields.map((field) => [field.id, scanned.elements.get(field.id) ?? []])) };
 }
 
+// True for a frame that is displayed, tall enough to hold a challenge and at least partly on the page
+function isSolvableCaptchaFrame(frame: Element): boolean {
+  if (hiddenByStyle(frame)) return false;
+  const rect = frame.getBoundingClientRect();
+  return rect.height >= MIN_CAPTCHA_HEIGHT && rect.bottom > 0 && rect.right > 0;
+}
+
 // Text a form is named by: its aria-label, id, name and any legend or heading inside it
 function formLabel(form: HTMLFormElement): string {
   const headings = Array.from(form.querySelectorAll('legend, h1, h2, h3, h4')).map((el) => el.textContent ?? '');
@@ -167,7 +174,7 @@ export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> 
   }
 
   const hasCaptcha = Array.from(document.querySelectorAll('iframe')).some(
-    (frame) => CAPTCHA_SRC.test(frame.getAttribute('src') ?? '') && frame.getBoundingClientRect().height >= MIN_CAPTCHA_HEIGHT,
+    (frame) => CAPTCHA_SRC.test(frame.getAttribute('src') ?? '') && isSolvableCaptchaFrame(frame),
   );
   if (hasCaptcha) report.toCheck.push({ id: '', label: 'Captcha', section: '', reason: 'Solve this one yourself' });
   preparedCheckIds = report.toCheck.map((item) => item.id);

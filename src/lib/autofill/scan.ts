@@ -59,7 +59,7 @@ function isEmptyClip(clip: string): boolean {
   return !!edges && edges.length === 4 && edges.every((edge) => parseFloat(edge) === parseFloat(edges[0] ?? ''));
 }
 
-function hiddenByStyle(el: Element): boolean {
+export function hiddenByStyle(el: Element): boolean {
   for (let node: Element | null = el; node; node = parentAcrossShadow(node)) {
     const style = getComputedStyle(node);
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return true;

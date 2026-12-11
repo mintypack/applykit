@@ -96,7 +96,7 @@ describe('prepareFrame', () => {
     for (const src of ['https://www.google.com/recaptcha/api2/anchor', 'https://www.google.com/recaptcha/api2/bframe']) {
       const frame = document.createElement('iframe');
       vi.spyOn(frame, 'getAttribute').mockReturnValue(src);
-      vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ width: 300, height: 78 } as DOMRect);
+      vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ top: 10, bottom: 88, left: 0, right: 300, width: 300, height: 78 } as DOMRect);
       document.body.append(frame);
     }
     const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
@@ -107,7 +107,7 @@ describe('prepareFrame', () => {
     // The src is faked on the instance because happy-dom logs an error when it is asked to load an iframe page
     const frame = document.createElement('iframe');
     vi.spyOn(frame, 'getAttribute').mockReturnValue('https://www.google.com/recaptcha/api2/anchor');
-    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ width: 300, height: 78 } as DOMRect);
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ top: 10, bottom: 88, left: 0, right: 300, width: 300, height: 78 } as DOMRect);
     document.body.append(frame);
     const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
     expect(report.toCheck).toContainEqual({ id: '', label: 'Captcha', section: '', reason: 'Solve this one yourself' });
@@ -122,10 +122,31 @@ describe('prepareFrame', () => {
     expect(report.toCheck.some((item) => item.label === 'Captcha')).toBe(false);
   });
 
+  it('a captcha frame far off-screen is not reported', async () => {
+    const frame = document.createElement('iframe');
+    vi.spyOn(frame, 'getAttribute').mockReturnValue('https://www.google.com/recaptcha/api2/bframe');
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ top: -10000, bottom: -9922, left: 0, right: 300, width: 300, height: 78 } as DOMRect);
+    document.body.append(frame);
+    const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+    expect(report.toCheck.some((item) => item.label === 'Captcha')).toBe(false);
+  });
+
+  it('a captcha frame inside a visibility hidden parent is not reported', async () => {
+    const holder = document.createElement('div');
+    holder.style.visibility = 'hidden';
+    const frame = document.createElement('iframe');
+    vi.spyOn(frame, 'getAttribute').mockReturnValue('https://www.google.com/recaptcha/api2/bframe');
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ top: 10, bottom: 88, left: 0, right: 300, width: 300, height: 78 } as DOMRect);
+    holder.append(frame);
+    document.body.append(holder);
+    const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+    expect(report.toCheck.some((item) => item.label === 'Captcha')).toBe(false);
+  });
+
   it('reports a captcha frame that is tall enough to solve', async () => {
     const frame = document.createElement('iframe');
     vi.spyOn(frame, 'getAttribute').mockReturnValue('https://www.google.com/recaptcha/api2/anchor');
-    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ width: 300, height: 78 } as DOMRect);
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ top: 10, bottom: 88, left: 0, right: 300, width: 300, height: 78 } as DOMRect);
     document.body.append(frame);
     const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
     expect(report.toCheck.some((item) => item.label === 'Captcha')).toBe(true);

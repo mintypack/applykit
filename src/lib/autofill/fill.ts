@@ -78,12 +78,18 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Line endings are normalized by the browser, and an email input trims its value
+function sameText(el: HTMLInputElement | HTMLTextAreaElement, actual: string, wanted: string): boolean {
+  const clean = (text: string) => (el instanceof HTMLInputElement && el.type === 'email' ? text.trim() : text).replace(/\r\n/g, '\n');
+  return clean(actual) === clean(wanted);
+}
+
 export function fillTextLike(el: HTMLInputElement | HTMLTextAreaElement, text: string): FillOutcome {
   setNativeValue(el, text);
   fire(el, 'input');
   fire(el, 'change');
   fire(el, 'blur');
-  return el.value === text ? { ok: true } : NOT_ACCEPTED;
+  return sameText(el, el.value, text) ? { ok: true } : NOT_ACCEPTED;
 }
 
 function fillSelect(el: HTMLSelectElement, wanted: string[]): FillOutcome {

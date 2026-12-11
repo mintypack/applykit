@@ -39,6 +39,16 @@ describe('fillElement', () => {
     expect(await fillElement([input], 'text', { kind: 'text', text: 'lots' })).toEqual({ ok: false, reason: 'Value was not accepted' });
   });
 
+  it('accepts a textarea filled with CRLF line breaks', async () => {
+    document.body.innerHTML = '<textarea aria-label="bio"></textarea>';
+    expect(await fillElement([el('textarea')], 'textarea', { kind: 'text', text: 'a\r\nb' })).toEqual({ ok: true });
+  });
+
+  it('accepts an email with surrounding spaces', async () => {
+    document.body.innerHTML = '<input type="email" aria-label="mail">';
+    expect(await fillElement([el('input')], 'email', { kind: 'text', text: ' a@b.co ' })).toEqual({ ok: true });
+  });
+
   it('selects a native option by text', async () => {
     document.body.innerHTML = '<select><option value="">Select</option><option value="b">Job board</option></select>';
     const select = el<HTMLSelectElement>('select');

@@ -114,6 +114,13 @@ describe('ApplyTab', () => {
     expect(await screen.findByText('Unlabelled field')).toBeTruthy();
   });
 
+  it('says so when no resume has a PDF', async () => {
+    await seedTab();
+    await addResume({ name: 'tex only', tex: 'x' });
+    render(<ApplyTab />);
+    expect(await screen.findByText('None of your resumes has a PDF yet. Add one in Profile.')).toBeTruthy();
+  });
+
   it('says so when there are no resumes', async () => {
     await seedTab();
     render(<ApplyTab />);

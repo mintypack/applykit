@@ -54,6 +54,7 @@ function messageOf(error: unknown): string {
 export function ApplyTab() {
   const [page, setPage] = useState<PageInfo | null>(null);
   const [resumes, setResumes] = useState<Resume[]>([]);
+  const [hasAnyResume, setHasAnyResume] = useState(false);
   const [resumeId, setResumeId] = useState<string>('');
   const [report, setReport] = useState<AutofillReport | null>(null);
   const [running, setRunning] = useState(false);
@@ -89,6 +90,7 @@ export function ApplyTab() {
   useEffect(() => {
     void listResumes().then((all) => {
       const withPdf = all.filter((r) => r.pdfName !== null);
+      setHasAnyResume(all.length > 0);
       setResumes(withPdf);
       setResumeId((current) => current || (withPdf.find((r) => r.isDefault) ?? withPdf[0])?.id || '');
     });
@@ -225,7 +227,7 @@ export function ApplyTab() {
           <span className="card-title">{page.title}</span>
         </div>
         {resumes.length === 0 ? (
-          <p className="meta">No resumes yet. Add one in Profile.</p>
+          <p className="meta">{hasAnyResume ? 'None of your resumes has a PDF yet. Add one in Profile.' : 'No resumes yet. Add one in Profile.'}</p>
         ) : (
           <div className="field">
             <label htmlFor="apply-resume">Applying with</label>
