@@ -3,7 +3,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { browser, type Browser } from 'wxt/browser';
 import background from '../../../src/entrypoints/background';
+import { keepAlive } from '../../../src/lib/keepAlive';
+import { testConnection } from '../../../src/lib/llm/client';
+import { importProfileFromTex } from '../../../src/lib/profile/importTex';
 import type { AutofillReport, PrepareResult } from '../../../src/lib/types';
+
+vi.mock('../../../src/lib/keepAlive', () => ({ keepAlive: vi.fn((work: Promise<unknown>) => work) }));
+vi.mock('../../../src/lib/llm/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/lib/llm/client')>()),
+  testConnection: vi.fn(),
+}));
+vi.mock('../../../src/lib/profile/importTex', () => ({ importProfileFromTex: vi.fn() }));
 
 type Listener = (message: unknown, sender: unknown, sendResponse: (r: unknown) => void) => boolean | undefined;
 type SendToTab = (tabId: number, message: { type: string }, options: { frameId: number }) => Promise<unknown>;
@@ -48,6 +58,22 @@ describe('background', () => {
   beforeEach(() => {
     fakeBrowser.reset();
     vi.restoreAllMocks();
+    vi.mocked(keepAlive).mockClear();
+  });
+
+  it('model calls for the connection test and the profile import go through keepAlive', async () => {
+    const tested = Promise.resolve({ ok: true as const, model: 'm' });
+    const imported = Promise.resolve({ firstName: 'Ada' });
+    vi.mocked(testConnection).mockReturnValue(tested);
+    vi.mocked(importProfileFromTex).mockReturnValue(imported);
+    const listener = startBackground(async () => null);
+
+    expect(await call(listener, { type: 'llm:test' })).toEqual({ ok: true, model: 'm' });
+    expect(await call(listener, { type: 'profile:importTex', tex: '\\documentclass{article}' })).toEqual({
+      ok: true,
+      profile: { firstName: 'Ada' },
+    });
+    expect(vi.mocked(keepAlive).mock.calls.map(([work]) => work)).toEqual([tested, imported]);
   });
 
   it('rejects a content script sender for panel-only messages', async () => {

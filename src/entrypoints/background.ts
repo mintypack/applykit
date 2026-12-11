@@ -110,10 +110,10 @@ export default defineBackground(() => {
 
   listen(
     {
-      'llm:test': async () => testConnection(await getSettings()),
+      'llm:test': async () => keepAlive(testConnection(await getSettings())),
       'profile:importTex': async ({ tex }) => {
         try {
-          return { ok: true, profile: await importProfileFromTex(await getSettings(), tex) };
+          return { ok: true, profile: await keepAlive(importProfileFromTex(await getSettings(), tex)) };
         } catch (error) {
           return { ok: false, message: error instanceof Error ? error.message : String(error) };
         }
