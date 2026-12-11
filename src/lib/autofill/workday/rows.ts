@@ -167,7 +167,7 @@ async function fillRow<E>(row: Row, entry: E, rowName: string, section: Section<
     if (!want) continue;
     const label = `${rowName}: ${field.label}`;
     if ('check' in want) {
-      report.toCheck.push({ id: field.id, label, reason: want.check });
+      report.toCheck.push({ id: field.id, label, section: rowName, kind: FIELD_KINDS[field.kind], reason: want.check });
       continue;
     }
     const scanned: ScannedField = {
@@ -182,8 +182,8 @@ async function fillRow<E>(row: Row, entry: E, rowName: string, section: Section<
       typeable: field.kind !== 'dropdown',
     };
     const outcome = await (fillWidget(scanned, field.els, want.fill) ?? fillElement(field.els, scanned.kind, want.fill)).catch(() => FAILED);
-    if (outcome.ok) report.filled.push({ id: field.id, label, source: 'rule' });
-    else report.toCheck.push({ id: field.id, label, reason: outcome.reason });
+    if (outcome.ok) report.filled.push({ id: field.id, label, section: rowName, kind: scanned.kind, source: 'rule' });
+    else report.toCheck.push({ id: field.id, label, section: rowName, kind: scanned.kind, reason: outcome.reason });
   }
 }
 
@@ -206,7 +206,7 @@ async function fillSection<E>(doc: Document, section: Section<E>, entries: E[], 
     const index = unplaced.findIndex((entry) => section.belongs(row, entry));
     const entry = unplaced[index];
     if (entry === undefined) {
-      report.toCheck.push({ id: row.fields[0]?.id ?? '', label: `${section.name} ${position + 1}`, reason: NOT_IN_PROFILE });
+      report.toCheck.push({ id: row.fields[0]?.id ?? '', label: `${section.name} ${position + 1}`, section: section.name, reason: NOT_IN_PROFILE });
       addBlocked ||= section.blocksAdd?.(row) ?? false;
       continue;
     }
@@ -219,7 +219,7 @@ async function fillSection<E>(doc: Document, section: Section<E>, entries: E[], 
 
   if (addBlocked) {
     const count = panels(container).length;
-    waiting.forEach((_, j) => report.toCheck.push({ id: '', label: `${section.name} ${count + j + 1}`, reason: CHECK_ROWS }));
+    waiting.forEach((_, j) => report.toCheck.push({ id: '', label: `${section.name} ${count + j + 1}`, section: section.name, reason: CHECK_ROWS }));
   }
   const toAdd = addBlocked ? [] : waiting;
 
@@ -234,7 +234,7 @@ async function fillSection<E>(doc: Document, section: Section<E>, entries: E[], 
     }
     if (!added) {
       toAdd.slice(i).forEach((_, j) => {
-        report.toCheck.push({ id: '', label: `${section.name} ${before.length + j + 1}`, reason: NO_ROW });
+        report.toCheck.push({ id: '', label: `${section.name} ${before.length + j + 1}`, section: section.name, reason: NO_ROW });
       });
       break;
     }

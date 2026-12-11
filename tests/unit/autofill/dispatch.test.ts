@@ -27,7 +27,7 @@ function makeDeps(overrides: Partial<DispatchDeps> = {}): DispatchDeps {
     prepare: async (frameId) => (frameId === 0 ? prepared([field('af-1'), field('af-2:x')]) : prepared([field('af-1')])),
     apply: async (_frameId, results) => ({
       ...emptyReport(),
-      filled: results.map((r) => ({ id: r.id, label: r.id, source: 'llm' as const })),
+      filled: results.map((r) => ({ id: r.id, label: r.id, section: '', source: 'llm' as const })),
     }),
     inject: async () => undefined,
     savedAnswers: async () => [],
@@ -61,7 +61,7 @@ describe('runInTab', () => {
   it('makes no model call when nothing is pending', async () => {
     const map = vi.fn(makeDeps().map);
     const apply = vi.fn(makeDeps().apply);
-    const prepare = async () => prepared([], { filled: [{ id: 'af-1', label: 'Email', source: 'rule' }] });
+    const prepare = async () => prepared([], { filled: [{ id: 'af-1', label: 'Email', section: '', source: 'rule' }] });
     const report = await runInTab(makeDeps({ map, apply, prepare }));
 
     expect(map).not.toHaveBeenCalled();
@@ -75,9 +75,9 @@ describe('runInTab', () => {
 
   it('keeps frame-level check entries from prepare', async () => {
     const prepare = async (frameId: number) =>
-      prepared([], { toCheck: frameId === 7 ? [{ id: '', label: 'Captcha', reason: 'Solve this one yourself' }] : [] });
+      prepared([], { toCheck: frameId === 7 ? [{ id: '', label: 'Captcha', section: '', reason: 'Solve this one yourself' }] : [] });
     const report = await runInTab(makeDeps({ prepare }));
-    expect(report.toCheck).toEqual([{ frameId: 7, id: '', label: 'Captcha', reason: 'Solve this one yourself' }]);
+    expect(report.toCheck).toEqual([{ frameId: 7, id: '', label: 'Captcha', section: '', reason: 'Solve this one yourself' }]);
   });
 
   it('marks pending fields when the model fails', async () => {
@@ -141,6 +141,7 @@ describe('runInTab', () => {
         frameId: 7,
         id: '',
         label: 'Embedded frame on forms.example.com',
+        section: '',
         reason: 'Applykit could not reach this part of the page',
       },
     ]);
@@ -154,7 +155,7 @@ describe('runInTab', () => {
     const frames = async () => [{ frameId: 0, url: 'chrome://extensions/' }];
     const report = await runInTab(makeDeps({ inject, prepare, frames }));
     expect(inject).not.toHaveBeenCalled();
-    expect(report.toCheck).toEqual([{ frameId: 0, id: '', label: 'This page', reason: "Applykit can't run on this page" }]);
+    expect(report.toCheck).toEqual([{ frameId: 0, id: '', label: 'This page', section: '', reason: "Applykit can't run on this page" }]);
   });
 
   it('reports a top frame that refuses injection as a page Applykit cannot run on', async () => {
@@ -166,7 +167,7 @@ describe('runInTab', () => {
     };
     const frames = async () => [{ frameId: 0, url: 'https://chromewebstore.google.com/' }];
     const report = await runInTab(makeDeps({ inject, prepare, frames }));
-    expect(report.toCheck).toEqual([{ frameId: 0, id: '', label: 'This page', reason: "Applykit can't run on this page" }]);
+    expect(report.toCheck).toEqual([{ frameId: 0, id: '', label: 'This page', section: '', reason: "Applykit can't run on this page" }]);
   });
 
   it('retries an unreachable frame after injecting, then lists it', async () => {
@@ -185,6 +186,7 @@ describe('runInTab', () => {
         frameId: 7,
         id: '',
         label: 'Embedded frame on forms.example.com',
+        section: '',
         reason: 'Applykit could not reach this part of the page',
       },
     ]);
@@ -235,7 +237,7 @@ describe('runInTab', () => {
     };
     const report = await runInTab(makeDeps({ apply }));
     expect(report.toCheck).toEqual([
-      { frameId: 7, id: '', label: 'Fields in this frame', reason: 'Applykit could not fill the rest of this part of the page' },
+      { frameId: 7, id: '', label: 'Fields in this frame', section: '', reason: 'Applykit could not fill the rest of this part of the page' },
     ]);
   });
 
@@ -285,7 +287,7 @@ describe('runInTab with saved answers', () => {
     const prepare = vi.fn(async () => prepared([field('af-1', question), field('af-2', 'Favorite color')]));
     const apply = vi.fn(async (_frameId: number, results: MappingResult[]) => ({
       ...emptyReport(),
-      filled: results.map((r) => ({ id: r.id, label: r.id, source: r.outcome === 'fill' && r.source === 'saved' ? ('saved' as const) : ('llm' as const) })),
+      filled: results.map((r) => ({ id: r.id, label: r.id, section: '', source: r.outcome === 'fill' && r.source === 'saved' ? ('saved' as const) : ('llm' as const) })),
     }));
     const map = vi.fn(async (fields: ScannedField[]) =>
       fields.map((f): MappingResult => ({ id: f.id, outcome: 'fill', value: { kind: 'text', text: 'blue' }, path: 'x' })),
@@ -298,7 +300,7 @@ describe('runInTab with saved answers', () => {
       { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'Yes' }, path: 'saved', source: 'saved' },
       expect.objectContaining({ id: 'af-2' }),
     ]);
-    expect(report.filled).toContainEqual({ id: 'af-1', label: 'af-1', source: 'saved', frameId: 0 });
+    expect(report.filled).toContainEqual({ id: 'af-1', label: 'af-1', section: '', source: 'saved', frameId: 0 });
   });
 
   it('the model is not called when saved answers cover every pending field', async () => {
@@ -321,7 +323,7 @@ describe('runInTab with saved answers', () => {
     await runInTab(
       makeDeps({
         frames: async () => [{ frameId: 0, url: 'https://a.test/' }],
-        prepare: async () => prepared([], { filled: [{ id: 'af-1', label: hear, source: 'rule' }] }),
+        prepare: async () => prepared([], { filled: [{ id: 'af-1', label: hear, section: '', source: 'rule' }] }),
         apply,
         savedAnswers: async () => [hearSaved],
       }),

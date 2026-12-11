@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import type { Memory, MemoryNote, RememberedEntry, SavedAnswer } from '../types';
 
 const MEMORY_KEY = 'memory';
-const REMEMBERED_KEY = 'remembered';
+export const REMEMBERED_KEY = 'remembered';
 export const MAX_NOTES = 300;
 export const MAX_ANSWERS = 300;
 export const MAX_NOTE_LENGTH = 200;
@@ -29,7 +29,7 @@ async function saveMemory(memory: Memory): Promise<void> {
   await browser.storage.local.set({ [MEMORY_KEY]: memory });
 }
 
-async function getRemembered(): Promise<RememberedEntry[]> {
+export async function getRemembered(): Promise<RememberedEntry[]> {
   return ((await browser.storage.session.get(REMEMBERED_KEY))[REMEMBERED_KEY] as RememberedEntry[] | undefined) ?? [];
 }
 
@@ -122,6 +122,14 @@ export function undoRemembered(undoId: string): Promise<void> {
       const later = memory.notes.filter((n) => n.at > entry.at);
       await saveMemory({ ...memory, notes: [...undo.previousNotes, ...later] });
     }
+    await browser.storage.session.set({ [REMEMBERED_KEY]: list.filter((e) => e.undoId !== undoId) });
+  });
+}
+
+// Removes one remembered entry and keeps what it saved
+export function dismissRemembered(undoId: string): Promise<void> {
+  return serialised(async () => {
+    const list = await getRemembered();
     await browser.storage.session.set({ [REMEMBERED_KEY]: list.filter((e) => e.undoId !== undoId) });
   });
 }

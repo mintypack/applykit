@@ -137,7 +137,7 @@ describe('background', () => {
       throw new Error(NO_RECEIVER);
     });
     const report = (await call(listener, { type: 'autofill:run', tabId: tab.id, resumeId: null })) as AutofillReport;
-    expect(report.toCheck).toEqual([{ frameId: 0, id: '', label: 'This page', reason: "Applykit can't run on this page" }]);
+    expect(report.toCheck).toEqual([{ frameId: 0, id: '', label: 'This page', section: '', reason: "Applykit can't run on this page" }]);
     expect(consoleError).toHaveBeenCalledWith('Applykit: frame 0: prepare failed', expect.any(Error));
   });
 
@@ -194,6 +194,108 @@ describe('background', () => {
       url: 'https://wd5.example.com/other',
     } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
     expect(await storedReport(5)).toMatchObject({ url: 'https://wd5.example.com/apply/step-1?x=1' });
+  });
+
+  describe('learning', () => {
+    const TAB = 11;
+    const contentSender = (frameId = 0) => ({ id: browser.runtime.id, url: 'https://jobs.example.com/apply', tab: { id: TAB }, frameId });
+    const WHY = { frameId: 0, id: 'af-2', label: 'Why do you want this job?', section: '', kind: 'text', source: 'llm' };
+    const TEAM = { frameId: 0, id: 'af-3', label: 'Which team are you joining?', section: 'About you', kind: 'text', reason: 'Not sure' };
+    const NAME = { frameId: 0, id: 'af-1', label: 'First Name', section: '', kind: 'text', source: 'rule' };
+
+    async function seedReport(): Promise<void> {
+      await browser.storage.session.set({
+        [`report:${TAB}`]: { filled: [NAME, WHY], toCheck: [TEAM], questions: [], errors: [], at: 1, url: 'https://jobs.example.com/apply' },
+      });
+    }
+
+    async function memory() {
+      return ((await fakeBrowser.storage.local.get('memory')).memory ?? { answers: [] }) as { answers: { key: string; question: string; answer: string }[] };
+    }
+
+    async function remembered() {
+      return ((await browser.storage.session.get('remembered')).remembered ?? []) as { undoId: string; text: string }[];
+    }
+
+    it('background keeps the learn count on the stored report', async () => {
+      const listener = startBackground(async () => null);
+      await seedReport();
+      expect(await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-2', answer: 'Because of the team' }, contentSender())).toBeNull();
+      expect(await storedReport(TAB)).toMatchObject({ learned: 1, url: 'https://jobs.example.com/apply' });
+      expect((await memory()).answers).toEqual([
+        expect.objectContaining({ question: 'Why do you want this job?', section: '', key: ' | why do you want this job', answer: 'Because of the team' }),
+      ]);
+      expect((await remembered()).map((e) => e.text)).toEqual(['Remembered: Why do you want this job?: Because of the team']);
+
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-3', answer: 'Platform' }, contentSender());
+      expect(await storedReport(TAB)).toMatchObject({ learned: 2 });
+      expect((await memory()).answers.map((a) => a.key)).toContain('about you | which team are you joining');
+    });
+
+    it('background drops a learn for a field not in the report', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const listener = startBackground(async () => null);
+      await seedReport();
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-9', answer: 'Anything' }, contentSender());
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-1', answer: 'Augusta' }, contentSender());
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: '', answer: 'Captcha text' }, contentSender());
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-2', answer: '12345' }, contentSender());
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-2', answer: 'x'.repeat(201) }, contentSender());
+      expect((await memory()).answers).toEqual([]);
+      expect(await remembered()).toEqual([]);
+      expect(warn).toHaveBeenCalledTimes(5);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('Augusta');
+    });
+
+    it("background drops a learn whose frameId is not the sender's", async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const listener = startBackground(async () => null);
+      await seedReport();
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-2', answer: 'Because' }, contentSender(4));
+      expect((await memory()).answers).toEqual([]);
+      expect(await storedReport(TAB)).not.toHaveProperty('learned');
+    });
+
+    it('background stops after 20 learns in a run', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const listener = startBackground(async () => null);
+      await seedReport();
+      await Promise.all(
+        Array.from({ length: 21 }, (_, i) =>
+          call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-2', answer: `answer ${i + 1}` }, contentSender()),
+        ),
+      );
+      expect(await storedReport(TAB)).toMatchObject({ learned: 20 });
+      expect((await memory()).answers.map((a) => a.answer)).toEqual(['answer 20']);
+    });
+
+    it('undo and dismiss are refused from a page', async () => {
+      const listener = startBackground(async () => null);
+      const pageSender = contentSender();
+      expect(await call(listener, { type: 'memory:undo', undoId: 'x' }, pageSender)).toEqual({ __error: 'Not allowed from a page' });
+      expect(await call(listener, { type: 'memory:dismiss', undoId: 'x' }, pageSender)).toEqual({ __error: 'Not allowed from a page' });
+    });
+
+    it('undo reverses only its own entry', async () => {
+      const listener = startBackground(async () => null);
+      await seedReport();
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-2', answer: 'Because' }, contentSender());
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-3', answer: 'Platform' }, contentSender());
+      const [first] = await remembered();
+      expect(await call(listener, { type: 'memory:undo', undoId: first?.undoId })).toBeNull();
+      expect((await memory()).answers.map((a) => a.answer)).toEqual(['Platform']);
+      expect((await remembered()).map((e) => e.text)).toEqual(['Remembered: Which team are you joining?: Platform']);
+    });
+
+    it('dismiss drops the entry and keeps the answer', async () => {
+      const listener = startBackground(async () => null);
+      await seedReport();
+      await call(listener, { type: 'memory:learnAnswer', frameId: 0, id: 'af-2', answer: 'Because' }, contentSender());
+      const [entry] = await remembered();
+      expect(await call(listener, { type: 'memory:dismiss', undoId: entry?.undoId })).toBeNull();
+      expect(await remembered()).toEqual([]);
+      expect((await memory()).answers.map((a) => a.answer)).toEqual(['Because']);
+    });
   });
 
   describe('job source', () => {

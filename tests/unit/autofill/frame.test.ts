@@ -108,7 +108,7 @@ describe('prepareFrame', () => {
     vi.spyOn(frame, 'getAttribute').mockReturnValue('https://www.google.com/recaptcha/api2/anchor');
     document.body.append(frame);
     const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
-    expect(report.toCheck).toContainEqual({ id: '', label: 'Captcha', reason: 'Solve this one yourself' });
+    expect(report.toCheck).toContainEqual({ id: '', label: 'Captcha', section: '', reason: 'Solve this one yourself' });
   });
 });
 
@@ -210,29 +210,30 @@ describe('applyMapping', () => {
     const id = idOf('How did you hear about us?');
     const report = await applyMapping([
       { id, outcome: 'fill', value: { kind: 'option', option: 'Friend' }, path: 'x', review: 'Model chose "Friend"' },
-    ]);
+    ], () => undefined);
     expect(document.querySelector<HTMLSelectElement>('#source')?.value).toBe('friend');
-    expect(report.filled).toEqual([{ id, label: 'How did you hear about us?', source: 'llm' }]);
-    expect(report.toCheck).toEqual([{ id, label: 'How did you hear about us?', reason: 'Model chose "Friend"' }]);
+    const item = { id, label: 'How did you hear about us?', section: expect.any(String), kind: 'select' };
+    expect(report.filled).toEqual([{ ...item, source: 'llm' }]);
+    expect(report.toCheck).toEqual([{ ...item, reason: 'Model chose "Friend"' }]);
   });
 
   it('puts question results into questions with the max length', async () => {
     await prepared();
     const id = idOf('Describe a project you are proud of');
-    const report = await applyMapping([{ id, outcome: 'question' }]);
+    const report = await applyMapping([{ id, outcome: 'question' }], () => undefined);
     expect(report.questions).toEqual([{ id, label: 'Describe a project you are proud of', maxLength: 1000 }]);
   });
 
   it('puts check results into to check', async () => {
     await prepared();
     const id = idOf('How did you hear about us?');
-    const report = await applyMapping([{ id, outcome: 'check', reason: 'No profile data' }]);
-    expect(report.toCheck).toEqual([{ id, label: 'How did you hear about us?', reason: 'No profile data' }]);
+    const report = await applyMapping([{ id, outcome: 'check', reason: 'No profile data' }], () => undefined);
+    expect(report.toCheck).toEqual([{ id, label: 'How did you hear about us?', section: expect.any(String), kind: 'select', reason: 'No profile data' }]);
   });
 
   it('ignores ids that were not scanned', async () => {
     await prepared();
-    const report = await applyMapping([{ id: 'af-nope', outcome: 'check', reason: 'x' }]);
+    const report = await applyMapping([{ id: 'af-nope', outcome: 'check', reason: 'x' }], () => undefined);
     expect(report).toEqual({ filled: [], toCheck: [], questions: [] });
   });
 });

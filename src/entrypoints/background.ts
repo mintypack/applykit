@@ -3,13 +3,27 @@ import { listen, sendToFrame } from '@/lib/messaging';
 import { LlmError, testConnection } from '@/lib/llm/client';
 import { mapWithLlm } from '@/lib/autofill/mapping';
 import { runInTab } from '@/lib/autofill/dispatch';
+import { canSave, MAX_LEARNED_LENGTH, savedKey } from '@/lib/autofill/savedAnswers';
+import { isSensitive } from '@/lib/autofill/sensitive';
 import { detectSource } from '@/lib/autofill/source';
-import { addNote, deleteAnswer, deleteNote, getMemory, updateAnswer, updateNote } from '@/lib/storage/memory';
+import {
+  addNote,
+  deleteAnswer,
+  deleteNote,
+  dismissRemembered,
+  getMemory,
+  pushRemembered,
+  undoRemembered,
+  updateAnswer,
+  updateNote,
+  upsertAnswer,
+} from '@/lib/storage/memory';
 import { getProfile } from '@/lib/storage/profile';
 import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/resumes';
 import { getSettings } from '@/lib/storage/settings';
 import { keepAlive } from '@/lib/keepAlive';
-import type { AutofillReport, MemoryReply, MsgType } from '@/lib/types';
+import type { Browser } from 'wxt/browser';
+import type { AutofillReport, CheckItem, FilledField, Framed, MemoryReply, MessageMap, MsgType } from '@/lib/types';
 
 declare global {
   // Set only in e2e builds
@@ -24,11 +38,28 @@ declare global {
 // Message types a content script may send; every other type is for extension pages only
 const FROM_CONTENT: MsgType[] = ['resume:pdf', 'memory:learnAnswer', 'draft:open'];
 
-// The stored report keeps the URL it was made on, so a later step change can tell it apart
-type StoredReport = AutofillReport & { url: string };
+// The stored report keeps the URL it was made on, so a later step change can tell it apart,
+// and how many answers were learned from the run, so the cap survives a worker restart
+type StoredReport = AutofillReport & { url: string; learned?: number };
+
+const MAX_LEARNS_PER_RUN = 20;
 
 function reportKey(tabId: number): string {
   return `report:${tabId}`;
+}
+
+// Every stored report write runs one after another, so a learn's read of the count is never stale
+let reportQueue: Promise<unknown> = Promise.resolve();
+
+function withReports<T>(run: () => Promise<T>): Promise<T> {
+  const result = reportQueue.then(run, run);
+  reportQueue = result.catch(() => undefined);
+  return result;
+}
+
+async function getStoredReport(tabId: number): Promise<StoredReport | undefined> {
+  const key = reportKey(tabId);
+  return (await browser.storage.session.get(key))[key] as StoredReport | undefined;
 }
 
 // The job board a tab's link named, kept with the host it was seen on
@@ -64,11 +95,12 @@ async function tabUrl(tabId: number): Promise<string | undefined> {
 }
 
 // Removes the report when an in-page navigation moved to another path; query and hash changes keep it
-async function clearReportOnNewPath(tabId: number, url: string): Promise<void> {
-  const key = reportKey(tabId);
-  const stored = (await browser.storage.session.get(key))[key] as StoredReport | undefined;
-  if (!stored || new URL(stored.url).pathname === new URL(url).pathname) return;
-  await browser.storage.session.remove(key);
+function clearReportOnNewPath(tabId: number, url: string): Promise<void> {
+  return withReports(async () => {
+    const stored = await getStoredReport(tabId);
+    if (!stored || new URL(stored.url).pathname === new URL(url).pathname) return;
+    await browser.storage.session.remove(reportKey(tabId));
+  });
 }
 
 async function injectContentScript(tabId: number, frameId: number): Promise<void> {
@@ -97,11 +129,53 @@ async function runAutofill(tabId: number, resumeId: string | null): Promise<Auto
     log: (message, error) => logFailure(message, error),
   });
   // A run that ends after the tab moved to another page would store a report for the wrong page
-  if (startUrl !== undefined && (await tabUrl(tabId)) === startUrl) {
+  await withReports(async () => {
+    if (startUrl === undefined || (await tabUrl(tabId)) !== startUrl) return;
     const stored: StoredReport = { ...report, url: startUrl };
     await browser.storage.session.set({ [reportKey(tabId)]: stored });
-  }
+  });
   return report;
+}
+
+// The run's report item for a field the model or a saved answer filled, or that was left to check; never a rule fill
+function learnableItem(report: StoredReport, frameId: number, id: string): Framed<FilledField> | Framed<CheckItem> | null {
+  if (id === '') return null;
+  const same = (item: { frameId: number; id: string }) => item.frameId === frameId && item.id === id;
+  const filled = report.filled.filter(same);
+  if (filled.some((item) => item.source === 'rule')) return null;
+  return filled[0] ?? report.toCheck.find(same) ?? null;
+}
+
+// Logs why a learned answer was not kept, without the answer itself
+function dropLearn(reason: string): null {
+  console.warn(`Applykit: learned answer dropped: ${reason}`);
+  return null;
+}
+
+// Saves an answer the owner typed over a field from the last run, after re-checking it against the stored report
+function learnAnswer(payload: MessageMap['memory:learnAnswer'][0], sender: Browser.runtime.MessageSender): Promise<null> {
+  const { frameId, id } = payload;
+  const tabId = sender.tab?.id;
+  if (tabId === undefined) return Promise.resolve(dropLearn('no tab'));
+  if (sender.frameId !== frameId) return Promise.resolve(dropLearn("frame id is not the sender's"));
+  return withReports(async () => {
+    const report = await getStoredReport(tabId);
+    if (!report) return dropLearn('no report for this tab');
+    const item = learnableItem(report, frameId, id);
+    if (!item?.kind) return dropLearn('field is not one the last run may learn');
+    const field = { id, kind: item.kind, label: item.label, section: item.section };
+    const answer = payload.answer.trim();
+    if (answer === '' || answer.length > MAX_LEARNED_LENGTH) return dropLearn('answer is empty or too long');
+    if (!canSave(field) || isSensitive({ ...field, value: answer })) return dropLearn('field or answer may not be saved');
+    const learned = report.learned ?? 0;
+    if (learned >= MAX_LEARNS_PER_RUN) return dropLearn(`${MAX_LEARNS_PER_RUN} answers already learned in this run`);
+    const updated: StoredReport = { ...report, learned: learned + 1 };
+    await browser.storage.session.set({ [reportKey(tabId)]: updated });
+    const key = savedKey(item.label, item.section);
+    const previous = await upsertAnswer({ question: item.label, section: item.section, key, answer });
+    await pushRemembered({ text: `Remembered: ${item.label}: ${answer}`, undo: { kind: 'answer', key, previous } });
+    return null;
+  });
 }
 
 function logFailure(context: string, error: unknown): void {
@@ -162,6 +236,17 @@ export default defineBackground(() => {
       'memory:deleteNote': ({ id }) => memoryWrite(() => deleteNote(id)),
       'memory:saveAnswer': ({ id, answer }) => memoryWrite(() => updateAnswer(id, answer)),
       'memory:deleteAnswer': ({ id }) => memoryWrite(() => deleteAnswer(id)),
+      'memory:learnAnswer': (payload, sender) => logged('memory:learnAnswer failed', () => learnAnswer(payload, sender)),
+      'memory:undo': ({ undoId }) =>
+        logged('memory:undo failed', async () => {
+          await undoRemembered(undoId);
+          return null;
+        }),
+      'memory:dismiss': ({ undoId }) =>
+        logged('memory:dismiss failed', async () => {
+          await dismissRemembered(undoId);
+          return null;
+        }),
       'resume:pdf': ({ resumeId }) => logged('resume:pdf failed', () => getResumePdfWire(resumeId)),
       'autofill:run': ({ tabId, resumeId }) => logged('autofill:run failed', () => runAutofillOnce(tabId, resumeId)),
       'autofill:show': ({ tabId, frameId, id }) =>
@@ -182,7 +267,9 @@ export default defineBackground(() => {
 
   browser.webNavigation.onCommitted.addListener((details) => {
     if (details.frameId !== 0) return;
-    browser.storage.session.remove(reportKey(details.tabId)).catch((error: unknown) => logFailure('could not clear the report', error));
+    withReports(() => browser.storage.session.remove(reportKey(details.tabId))).catch((error: unknown) =>
+      logFailure('could not clear the report', error),
+    );
     trackSource(details.tabId, details.url).catch((error: unknown) => logFailure('could not track the job source', error));
   });
 

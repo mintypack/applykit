@@ -2,6 +2,8 @@ import type { FieldKind, FillValue, SavedAnswer, ScannedField } from '../types';
 import { matchesAnyRule, OTHER_PERSON_SECTION } from './rules';
 import { isSensitive } from './sensitive';
 
+// The longest answer learned from an edit
+export const MAX_LEARNED_LENGTH = 200;
 const CHOICE_KINDS: FieldKind[] = ['select', 'radio', 'combobox'];
 const MIN_LABEL_WORDS = 2;
 const WORKDAY_ROW_PREFIX = 'row-';

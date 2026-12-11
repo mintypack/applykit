@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { send } from '@/lib/messaging';
 import { listResumes } from '@/lib/storage/resumes';
 import type { AutofillReport, Resume } from '@/lib/types';
+import { Remembered } from './Remembered';
 
 interface PageInfo {
   tabId: number;
@@ -145,6 +146,8 @@ export function ApplyTab() {
       </section>
 
       {problem && <p className="status bad">{problem}</p>}
+
+      <Remembered />
 
       {report && (
         <>

@@ -101,14 +101,19 @@ export type MappingResult =
   | { id: string; outcome: 'question' }
   | { id: string; outcome: 'check'; reason: string };
 
+// section and kind let the background rebuild a saved-answer key and re-check a learned answer
 export interface FilledField {
   id: string;
   label: string;
+  section: string;
+  kind?: FieldKind;
   source: 'rule' | 'llm' | 'saved';
 }
 export interface CheckItem {
   id: string;
   label: string;
+  section: string;
+  kind?: FieldKind;
   reason: string;
 } // id '' = not a field (frame, captcha)
 export interface QuestionItem {
@@ -194,6 +199,7 @@ export interface MessageMap {
   'frame:insert': [{ id: string; text: string }, FillOutcome];
   'memory:learnAnswer': [{ frameId: number; id: string; answer: string }, null];
   'memory:undo': [{ undoId: string }, null];
+  'memory:dismiss': [{ undoId: string }, null];
   'memory:addNote': [{ text: string; source: 'manual' }, MemoryReply];
   'memory:updateNote': [{ id: string; text: string }, MemoryReply];
   'memory:deleteNote': [{ id: string }, MemoryReply];

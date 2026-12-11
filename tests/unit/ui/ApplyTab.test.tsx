@@ -9,10 +9,10 @@ import type { AutofillReport } from '../../../src/lib/types';
 import { ApplyTab } from '../../../src/ui/ApplyTab';
 
 const REPORT: AutofillReport = {
-  filled: [{ frameId: 0, id: 'af-1', label: 'Email', source: 'rule' }],
+  filled: [{ frameId: 0, id: 'af-1', label: 'Email', section: '', source: 'rule' }],
   toCheck: [
-    { frameId: 3, id: 'af-4', label: 'Veteran status', reason: 'Not in your profile yet.' },
-    { frameId: 7, id: '', label: 'Embedded frame on forms.example.com', reason: 'Applykit could not reach this part of the page' },
+    { frameId: 3, id: 'af-4', label: 'Veteran status', section: '', reason: 'Not in your profile yet.' },
+    { frameId: 7, id: '', label: 'Embedded frame on forms.example.com', section: '', reason: 'Applykit could not reach this part of the page' },
   ],
   questions: [{ frameId: 0, id: 'af-9', label: 'Why this role?', maxLength: null }],
   errors: [{ message: 'Could not reach the endpoint', hint: 'Check the base URL' }],

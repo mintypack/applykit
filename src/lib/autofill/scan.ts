@@ -20,6 +20,8 @@ export interface ExtraScan extends ScanResult {
 
 const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 export const PLACEHOLDER_OPTION = /^(select|choose)( one| an? \w+)?\W*$|^please (select|choose)\b|^--/i;
+// autocomplete tokens that mark a secret; cc- covers every card detail
+const SECRET_AUTOCOMPLETE = new Set(['current-password', 'new-password', 'one-time-code']);
 const CANDIDATE_SELECTOR = 'input, select, textarea, [role="combobox"], button[aria-haspopup="listbox"]';
 
 let nextId = 1;
@@ -103,7 +105,15 @@ function isHidden(el: Element, checkGeometry: boolean): boolean {
   return checkGeometry && hiddenByGeometry(target);
 }
 
+// A password input, or any control whose autocomplete names a password, a one-time code or a card detail
+function isSecret(el: Element): boolean {
+  if (el instanceof HTMLInputElement && el.type === 'password') return true;
+  const tokens = (el.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
+  return tokens.some((token) => SECRET_AUTOCOMPLETE.has(token) || token.startsWith('cc-'));
+}
+
 function kindOf(el: Element): FieldKind | null {
+  if (isSecret(el)) return null;
   if (el.getAttribute('role') === 'combobox') return 'combobox';
   if (el instanceof HTMLButtonElement) return el.getAttribute('aria-haspopup') === 'listbox' ? 'combobox' : null;
   if (el instanceof HTMLTextAreaElement) return 'textarea';

@@ -51,14 +51,14 @@ function isMissingReceiver(error: unknown): boolean {
   return error instanceof Error && error.message.includes(NO_RECEIVER);
 }
 
-const CANT_RUN: CheckItem = { id: '', label: 'This page', reason: "Applykit can't run on this page" };
+const CANT_RUN: CheckItem = { id: '', label: 'This page', section: '', reason: "Applykit can't run on this page" };
 
 function unreachable(item: CheckItem): Omit<PreparedFrame, 'frameId'> {
   return { report: { filled: [], toCheck: [item], questions: [] }, pending: [], reached: false };
 }
 
 function unreachableItem(frameId: number, host: string): CheckItem {
-  return frameId === TOP_FRAME ? CANT_RUN : { id: '', label: `Embedded frame on ${host}`, reason: UNREACHABLE_REASON };
+  return frameId === TOP_FRAME ? CANT_RUN : { id: '', label: `Embedded frame on ${host}`, section: '', reason: UNREACHABLE_REASON };
 }
 
 // Prepares one frame, re-injecting the content script and retrying once when none answers
@@ -162,7 +162,7 @@ export async function runInTab(deps: DispatchDeps): Promise<AutofillReport> {
         deps.log?.(`frame ${frameId}: apply failed`, error);
         reports.push({
           filled: [],
-          toCheck: [{ id: '', label: 'Fields in this frame', reason: 'Applykit could not fill the rest of this part of the page' }],
+          toCheck: [{ id: '', label: 'Fields in this frame', section: '', reason: 'Applykit could not fill the rest of this part of the page' }],
           questions: [],
         });
       }
