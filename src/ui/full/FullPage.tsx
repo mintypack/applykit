@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { deleteApplication } from '@/lib/storage/applications';
+import type { Application, Status } from '@/lib/types';
+import { deleteApplication, saveApplications } from '@/lib/storage/applications';
 import { setStatus } from '@/lib/tracker/status';
 import { filterApplications, useApplications } from '@/lib/tracker/useApplications';
 import { CsvActions } from '../CsvActions';
@@ -9,6 +10,7 @@ import { ResumesSection } from '../ResumesSection';
 import { SettingsTab } from '../SettingsTab';
 import { Board } from './Board';
 import { CardDrawer } from './CardDrawer';
+import { Table } from './Table';
 
 const PAGES = [
   { id: 'tracker', label: 'Tracker' },
@@ -39,6 +41,9 @@ export function FullPage() {
     setProblem('');
     work.catch((e: unknown) => setProblem(messageOf(e)));
   };
+
+  const moveMany = (selected: Application[], status: Status) =>
+    attempt(saveApplications(selected.map((app) => setStatus(app, status))));
 
   return (
     <div className="full">
@@ -97,6 +102,7 @@ export function FullPage() {
                 onOpen={setOpenId}
               />
             )}
+            {view === 'Table' && <Table apps={visible} onOpen={setOpenId} onMoveMany={moveMany} />}
           </div>
           {opened && (
             <CardDrawer

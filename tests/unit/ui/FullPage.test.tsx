@@ -55,15 +55,36 @@ describe('FullPage', () => {
     expect(screen.getAllByText('Globex')).toHaveLength(2);
   });
 
-  it('table view hides the board until it exists', async () => {
+  it('table view replaces the board', async () => {
     await saveApplications([app('Engineer', 'Acme')]);
     render(<FullPage />);
     await screen.findByText('Acme');
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(screen.getByRole('button', { name: 'Table' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByText('Acme')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Closed' })).toBeNull();
+    expect(screen.getByRole('table')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Board' }));
-    expect(screen.getByText('Acme')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Closed' })).toBeTruthy();
+  });
+
+  it('bulk move writes once', async () => {
+    await saveApplications([app('One', 'Acme'), app('Two', 'Acme'), app('Three', 'Acme')]);
+    render(<FullPage />);
+    await screen.findByText('One');
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    const channel = new BroadcastChannel('applykit-applications');
+    const heard = vi.fn();
+    channel.onmessage = heard;
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select One' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Two' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Move to' }), { target: { value: 'Rejected' } });
+    await waitFor(async () => {
+      const stored = await listApplications();
+      expect(stored.filter((entry) => entry.status === 'Rejected').map((entry) => entry.title).sort()).toEqual(['One', 'Two']);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    channel.close();
+    expect(heard).toHaveBeenCalledTimes(1);
   });
 
   it('a drop moves the job and saves it', async () => {
