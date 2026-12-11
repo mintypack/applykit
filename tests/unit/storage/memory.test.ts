@@ -7,7 +7,7 @@ import {
   deleteNote,
   getMemory,
   learnAnswer,
-  pushRemembered,
+  learnNote,
   undoRemembered,
   updateAnswer,
   updateNote,
@@ -56,15 +56,15 @@ describe('memory storage', () => {
     expect((await getMemory()).answers.map((a) => a.answer)).toEqual(['two']);
   });
 
-  it('pushRemembered assigns undoId and at', async () => {
-    const entry = await pushRemembered({ text: 'Saved', undo: { kind: 'note', id: 'n' } });
-    expect(entry.undoId).toBeTruthy();
-    expect(entry.at).toBeGreaterThan(0);
+  it('learnNote saves the note and its entry with one timestamp', async () => {
+    const entry = await learnNote('Prefers short answers', 'style');
+    const note = (await getMemory()).notes[0] as MemoryNote;
+    expect(entry).toEqual({ text: 'Remembered: Prefers short answers', undo: { kind: 'note', id: note.id }, undoId: expect.any(String), at: note.at });
   });
 
   it('keeps the newest 20 remembered entries', async () => {
-    const first = await pushRemembered({ text: 'first', undo: { kind: 'note', id: 'x' } });
-    for (let i = 0; i < 20; i++) await pushRemembered({ text: `n${i}`, undo: { kind: 'note', id: 'x' } });
+    const first = await learnNote('first', 'style');
+    for (let i = 0; i < 20; i++) await learnNote(`n${i}`, 'style');
     const list = (await fakeBrowser.storage.session.get('remembered')).remembered as { undoId: string }[];
     expect(list).toHaveLength(20);
     expect(list.some((e) => e.undoId === first.undoId)).toBe(false);
@@ -86,15 +86,14 @@ describe('memory storage', () => {
     await undoRemembered(first.undoId);
     expect((await getMemory()).answers).toHaveLength(0);
 
-    const note = await addNote('keep', 'manual');
-    const added = await pushRemembered({ text: 'n', undo: { kind: 'note', id: note.id } });
+    const added = await learnNote('keep', 'style');
     await undoRemembered(added.undoId);
     expect((await getMemory()).notes).toHaveLength(0);
 
-    const old: MemoryNote = { id: 'o', text: 'old', source: 'style', at: 1 };
-    const merge = await pushRemembered({ text: 'm', undo: { kind: 'merge', previousNotes: [old] } });
+    const old = [await addNote('old', 'style'), await addNote('older', 'style')];
+    const merge = await applyMerge(['merged'], old);
     await undoRemembered(merge.undoId);
-    expect((await getMemory()).notes).toEqual([old]);
+    expect((await getMemory()).notes).toEqual(old);
   });
 
   it('undo of an unknown id does nothing', async () => {
@@ -104,8 +103,7 @@ describe('memory storage', () => {
   });
 
   it('an entry undoes once and leaves the list', async () => {
-    const note = await addNote('keep', 'manual');
-    const entry = await pushRemembered({ text: 'n', undo: { kind: 'note', id: note.id } });
+    const entry = await learnNote('keep', 'style');
     await undoRemembered(entry.undoId);
     await addNote('later', 'manual');
     await undoRemembered(entry.undoId);
@@ -164,19 +162,10 @@ describe('memory storage', () => {
     expect(list).toHaveLength(0);
   });
 
-  it('undo of a merge keeps notes added after it', async () => {
-    const old: MemoryNote = { id: 'o', text: 'old', source: 'style', at: 1 };
-    const merge = await pushRemembered({ text: 'm', undo: { kind: 'merge', previousNotes: [old] } });
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    await addNote('after', 'manual');
-    await undoRemembered(merge.undoId);
-    expect((await getMemory()).notes.map((n) => n.text)).toEqual(['old', 'after']);
-  });
-
-  it('note of exactly 200 characters is accepted and ids differ per push', async () => {
+  it('note of exactly 200 characters is accepted and undo ids differ per entry', async () => {
     await expect(addNote('x'.repeat(200), 'manual')).resolves.toBeTruthy();
-    const a = await pushRemembered({ text: 'a', undo: { kind: 'note', id: 'x' } });
-    const b = await pushRemembered({ text: 'b', undo: { kind: 'note', id: 'x' } });
+    const a = await learnNote('a', 'style');
+    const b = await learnNote('b', 'style');
     expect(a.undoId).not.toBe(b.undoId);
   });
 

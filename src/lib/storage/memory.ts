@@ -157,18 +157,6 @@ export function setMemory(memory: Memory): Promise<void> {
   return serialised(() => saveMemory(memory));
 }
 
-// Records a note or merge change; a saved answer gets its entry from learnAnswer, in the same write
-export function pushRemembered(entry: {
-  text: string;
-  undo: Exclude<RememberedEntry['undo'], { kind: 'answer' }>;
-}): Promise<RememberedEntry> {
-  return serialised(async () => {
-    const full: RememberedEntry = { ...entry, undoId: crypto.randomUUID(), at: Date.now() };
-    await appendRemembered(full);
-    return full;
-  });
-}
-
 // Reverses one remembered entry and removes it from the list; an unknown id does nothing
 export function undoRemembered(undoId: string): Promise<void> {
   return serialised(async () => {
