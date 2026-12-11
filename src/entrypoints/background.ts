@@ -76,28 +76,37 @@ async function getStoredReport(tabId: number): Promise<StoredReport | undefined>
   return (await browser.storage.session.get(key))[key] as StoredReport | undefined;
 }
 
-// The job board a tab's link named, kept with the host it was seen on
-interface StoredSource {
-  value: string;
-  host: string;
-}
-
 function sourceKey(tabId: number): string {
   return `source:${tabId}`;
 }
 
-// Stores a source found in the URL; a new host with no source drops the old one, the same host keeps it
-async function trackSource(tabId: number, url: string): Promise<void> {
-  const key = sourceKey(tabId);
-  const detected = detectSource(url);
+// The host the tab's main frame last committed
+function hostKey(tabId: number): string {
+  return `host:${tabId}`;
+}
+
+// Records the host of a committed main frame; true when the tab had another host before
+async function hostChanged(tabId: number, url: string): Promise<boolean> {
+  const key = hostKey(tabId);
   const host = new URL(url).host;
-  if (detected !== null) {
-    const stored: StoredSource = { value: detected, host };
-    await browser.storage.session.set({ [key]: stored });
-    return;
-  }
-  const previous = (await browser.storage.session.get(key))[key] as StoredSource | undefined;
-  if (previous && previous.host !== host) await browser.storage.session.remove(key);
+  const previous = (await browser.storage.session.get(key))[key] as string | undefined;
+  if (previous === host) return false;
+  await browser.storage.session.set({ [key]: host });
+  return previous !== undefined;
+}
+
+// Stores the job board a URL names; a move to another host with no source drops the old one, the same host keeps it
+async function trackSource(tabId: number, url: string, movedHost: boolean): Promise<void> {
+  const detected = detectSource(url);
+  if (detected !== null) await browser.storage.session.set({ [sourceKey(tabId)]: detected });
+  else if (movedHost) await browser.storage.session.remove(sourceKey(tabId));
+}
+
+// A main frame commit on another host drops the source, posting and posting lock of the page before it
+async function followCommit(tabId: number, url: string): Promise<void> {
+  const moved = await hostChanged(tabId, url);
+  if (moved) await browser.storage.session.remove([postingKey(tabId), lockKey(tabId)]);
+  await trackSource(tabId, url, moved);
 }
 
 async function tabUrl(tabId: number): Promise<string | undefined> {
@@ -144,7 +153,7 @@ function postingKey(tabId: number): string {
   return `posting:${tabId}`;
 }
 
-// Set once a run has started in the tab; from then on only the owner replaces the posting
+// Set once a run has started in the tab; from then on only the owner replaces the posting, until the tab commits a page on another host
 function lockKey(tabId: number): string {
   return `postingLocked:${tabId}`;
 }
@@ -233,8 +242,8 @@ async function runAutofill(tabId: number, resumeId: string | null): Promise<Auto
   await browser.storage.session.set({ [lockKey(tabId)]: true });
   const [settings, profile, defaultResume] = await Promise.all([getSettings(), getProfile(), getDefaultResume()]);
   const resolvedResumeId = resumeId ?? defaultResume?.id ?? null;
-  const sourceEntry = (await browser.storage.session.get(sourceKey(tabId)))[sourceKey(tabId)] as StoredSource | undefined;
-  const runProfile = { ...profile, jobSource: sourceEntry?.value ?? profile.jobSource };
+  const source = (await browser.storage.session.get(sourceKey(tabId)))[sourceKey(tabId)] as string | undefined;
+  const runProfile = { ...profile, jobSource: source ?? profile.jobSource };
   const startUrl = await tabUrl(tabId);
   const report = await runInTab({
     frames: async () => {
@@ -401,19 +410,20 @@ export default defineBackground(() => {
     ).catch((error: unknown) =>
       logFailure('could not clear the report', error),
     );
-    trackSource(details.tabId, details.url).catch((error: unknown) => logFailure('could not track the job source', error));
+    followCommit(details.tabId, details.url).catch((error: unknown) => logFailure('could not follow the navigation', error));
   });
 
   browser.tabs.onRemoved.addListener((tabId) => {
     browser.storage.session
-      .remove([sourceKey(tabId), postingKey(tabId), lockKey(tabId), draftsKey(tabId), draftRequestKey(tabId)])
+      .remove([sourceKey(tabId), hostKey(tabId), postingKey(tabId), lockKey(tabId), draftsKey(tabId), draftRequestKey(tabId)])
       .catch((error: unknown) => logFailure('could not clear the tab state', error));
   });
 
   // Single-page forms can change step with history.pushState, which onCommitted does not see
   browser.webNavigation.onHistoryStateUpdated.addListener((details) => {
     if (details.frameId !== 0) return;
-    trackSource(details.tabId, details.url).catch((error: unknown) => logFailure('could not track the job source', error));
+    // A history update stays on the same origin, so the host never changes here
+    trackSource(details.tabId, details.url, false).catch((error: unknown) => logFailure('could not track the job source', error));
     return clearReportOnNewPath(details.tabId, details.url).catch((error: unknown) => logFailure('could not clear the report', error));
   });
 

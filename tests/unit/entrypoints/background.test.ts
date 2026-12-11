@@ -407,7 +407,7 @@ describe('background', () => {
       const tab = await browser.tabs.create({ url: 'https://jobs.example.com/apply' });
       setFrames([{ frameId: 0, url: 'https://jobs.example.com/apply' }]);
       await browser.storage.local.set({ profile: { jobSource: 'Referral' } });
-      await browser.storage.session.set({ [`source:${tab.id}`]: { value: 'LinkedIn', host: 'jobs.example.com' } });
+      await browser.storage.session.set({ [`source:${tab.id}`]: 'LinkedIn' });
       const prepared: Array<{ profile: { jobSource: string } }> = [];
       const listener = startBackground(async (_tabId, message) => {
         if (message.type !== 'frame:prepare') return { filled: [], toCheck: [], questions: [] };
@@ -425,7 +425,7 @@ describe('background', () => {
     it('source sticks to the tab across pages', async () => {
       startBackground(async () => null);
       await commit(7, 'https://acme.wd1.myworkdayjobs.com/en-US/careers/job/applyManually?source=LinkedIn');
-      await vi.waitFor(async () => expect(await storedSource(7)).toEqual({ value: 'LinkedIn', host: 'acme.wd1.myworkdayjobs.com' }));
+      await vi.waitFor(async () => expect(await storedSource(7)).toBe('LinkedIn'));
       await commit(7, 'https://acme.wd1.myworkdayjobs.com/en-US/careers/job/apply');
       await fakeBrowser.webNavigation.onHistoryStateUpdated.trigger({
         tabId: 7,
@@ -433,7 +433,7 @@ describe('background', () => {
         url: 'https://acme.wd1.myworkdayjobs.com/en-US/careers/job/apply/step-2',
       } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
       await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(await storedSource(7)).toEqual({ value: 'LinkedIn', host: 'acme.wd1.myworkdayjobs.com' });
+      expect(await storedSource(7)).toBe('LinkedIn');
     });
 
     it('a new site in the same tab drops the old source', async () => {
@@ -444,11 +444,12 @@ describe('background', () => {
       await vi.waitFor(async () => expect(await storedSource(7)).toBeUndefined());
     });
 
-    it('closing the tab drops the source', async () => {
+    it('closing the tab drops the source and its host', async () => {
       startBackground(async () => null);
-      await browser.storage.session.set({ 'source:9': { value: 'Indeed', host: 'jobs.example.com' } });
+      await browser.storage.session.set({ 'source:9': 'Indeed', 'host:9': 'jobs.example.com' });
       await fakeBrowser.tabs.onRemoved.trigger(9, {} as Parameters<Parameters<typeof browser.tabs.onRemoved.addListener>[0]>[1]);
       await vi.waitFor(async () => expect(await storedSource(9)).toBeUndefined());
+      expect((await browser.storage.session.get('host:9'))['host:9']).toBeUndefined();
     });
   });
 });
@@ -481,6 +482,57 @@ describe('posting capture', () => {
     expect(reply).toMatchObject({ url: URL_DESC, title: 'Backend Engineer', text: 'short page' });
     expect(await storedPosting(tab.id!)).toEqual(reply);
     expect(browser.tabs.sendMessage).toHaveBeenCalledWith(tab.id, { type: 'page:text' }, { frameId: 0 });
+  });
+
+  describe('on navigation', () => {
+    const POSTING = { url: URL_DESC, title: 'Backend Engineer', text: LONG, at: 1 };
+
+    async function commit(tabId: number, url: string): Promise<void> {
+      await fakeBrowser.webNavigation.onCommitted.trigger({ tabId, frameId: 0, url } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    }
+
+    async function postingState(tabId: number): Promise<Record<string, unknown>> {
+      return browser.storage.session.get([`posting:${tabId}`, `postingLocked:${tabId}`]);
+    }
+
+    it('a page on another host drops the posting and its lock', async () => {
+      startBackground(async () => null);
+      await commit(4, URL_DESC);
+      await vi.waitFor(async () => expect((await browser.storage.session.get('host:4'))['host:4']).toBe('jobs.example.com'));
+      await browser.storage.session.set({ 'posting:4': POSTING, 'postingLocked:4': true });
+      await commit(4, 'https://boards.greenhouse.io/other/jobs/2');
+      await vi.waitFor(async () => expect(await postingState(4)).toEqual({}));
+    });
+
+    it('a page on the same host keeps the posting and its lock', async () => {
+      startBackground(async () => null);
+      await commit(4, URL_DESC);
+      await vi.waitFor(async () => expect((await browser.storage.session.get('host:4'))['host:4']).toBe('jobs.example.com'));
+      await browser.storage.session.set({ 'posting:4': POSTING, 'postingLocked:4': true });
+      await commit(4, 'https://jobs.example.com/apply');
+      await fakeBrowser.webNavigation.onHistoryStateUpdated.trigger({
+        tabId: 4,
+        frameId: 0,
+        url: 'https://jobs.example.com/apply/step-2',
+      } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+      await commit(4, 'https://jobs.example.com/apply/step-3');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(await postingState(4)).toEqual({ 'posting:4': POSTING, 'postingLocked:4': true });
+    });
+
+    it('the first page of a tab keeps a posting copied from the tab it came from', async () => {
+      startBackground(async () => null);
+      await browser.storage.session.set({ 'posting:4': POSTING });
+      await commit(4, 'https://acme.wd1.myworkdayjobs.com/apply');
+      await fakeBrowser.webNavigation.onCommitted.trigger({
+        tabId: 4,
+        frameId: 2,
+        url: 'https://widgets.example.net/chat',
+      } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+      await vi.waitFor(async () => expect((await browser.storage.session.get('host:4'))['host:4']).toBe('acme.wd1.myworkdayjobs.com'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(await storedPosting(4)).toEqual(POSTING);
+    });
   });
 
   it('an unforced capture stores a page that looks like a posting', async () => {
