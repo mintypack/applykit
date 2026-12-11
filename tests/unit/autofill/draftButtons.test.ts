@@ -99,6 +99,15 @@ describe('draft buttons', () => {
     expect(hosts()).toHaveLength(0);
   });
 
+  it('a host left by an earlier content script is replaced', () => {
+    document.body.innerHTML = '<textarea id="af-1"></textarea><span data-applykit-draft id="orphan"></span>';
+    const buttons = showDraftButtons([question('af-1')]);
+    expect(buttons).toHaveLength(1);
+    expect(hosts()).toHaveLength(1);
+    expect(document.getElementById('orphan')).toBeNull();
+    expect(document.getElementById('af-1')!.nextElementSibling).toBe(hosts()[0]);
+  });
+
   it('click sends draft:open with the field id', async () => {
     vi.useFakeTimers();
     document.body.innerHTML = '<textarea id="af-1"></textarea><textarea id="af-7"></textarea>';

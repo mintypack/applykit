@@ -235,6 +235,28 @@ describe('background', () => {
     await vi.waitFor(async () => expect((await browser.storage.session.get('drafts:15'))['drafts:15']).toBeUndefined());
   });
 
+  it('a request left from page A does not draft or switch the panel after navigation to page B', async () => {
+    startBackground(async () => null);
+    const request = { frameId: 0, id: 'af-9' };
+    await browser.storage.session.set({ 'report:5': { filled: [], url: 'https://wd5.example.com/apply/step-1' }, 'draftRequest:5': request });
+    await fakeBrowser.webNavigation.onHistoryStateUpdated.trigger({
+      tabId: 5,
+      frameId: 0,
+      url: 'https://wd5.example.com/apply/step-2',
+    } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    await vi.waitFor(async () => expect((await browser.storage.session.get('report:5'))['report:5']).toBeUndefined());
+    expect((await browser.storage.session.get('draftRequest:5'))['draftRequest:5']).toBeUndefined();
+
+    await browser.storage.session.set({ 'report:15': { filled: [], url: 'https://jobs.example.com/a' }, 'draftRequest:15': request });
+    await fakeBrowser.webNavigation.onCommitted.trigger({
+      tabId: 15,
+      frameId: 0,
+      url: 'https://jobs.example.com/b',
+    } as Browser.webNavigation.WebNavigationTransitionCallbackDetails);
+    await vi.waitFor(async () => expect((await browser.storage.session.get('report:15'))['report:15']).toBeUndefined());
+    expect((await browser.storage.session.get('draftRequest:15'))['draftRequest:15']).toBeUndefined();
+  });
+
   it('history state update with the same path keeps it', async () => {
     startBackground(async () => null);
     await browser.storage.session.set({ 'report:5': { filled: [], url: 'https://wd5.example.com/apply/step-1?x=1' } });

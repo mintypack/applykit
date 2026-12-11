@@ -252,6 +252,19 @@ describe('AnswerCards', () => {
     expect(sendSpy.mock.calls).toEqual([['draft:make', { tabId: TAB_ID, question: TEAM.label, maxLength: null, note: null }]]);
   });
 
+  it('a request is handled once even when its card remounts', async () => {
+    const sendSpy = vi.spyOn(messaging, 'send').mockImplementation((() => new Promise(() => undefined)) as unknown as typeof messaging.send);
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+    await browser.storage.session.set({ [`draftRequest:${TAB_ID}`]: { frameId: 3, id: 'af-12' } });
+    const view = render(<AnswerCards tabId={TAB_ID} questions={[WHY, TEAM]} posting={POSTING} />);
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1));
+
+    view.rerender(<AnswerCards tabId={TAB_ID} questions={[WHY]} posting={POSTING} />);
+    view.rerender(<AnswerCards tabId={TAB_ID} questions={[WHY, TEAM]} posting={POSTING} />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('a request for an id with no card is cleared and drafts nothing', async () => {
     const sendSpy = mockSend({ 'draft:make': draftReply('Nope.') });
     render(<AnswerCards tabId={TAB_ID} questions={[WHY]} posting={POSTING} />);

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
+import { draftRequestKey } from '@/lib/draftRequest';
 import { ApplyTab } from '@/ui/ApplyTab';
 import { ProfileTab } from '@/ui/ProfileTab';
 import { SettingsTab } from '@/ui/SettingsTab';
@@ -11,10 +12,6 @@ const TABS = [
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
-
-function draftRequestKey(tabId: number): string {
-  return `draftRequest:${tabId}`;
-}
 
 export function App() {
   const [active, setActive] = useState<TabId>('apply');

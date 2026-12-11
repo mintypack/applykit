@@ -30,8 +30,9 @@ import { getProfile } from '@/lib/storage/profile';
 import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/resumes';
 import { getSettings } from '@/lib/storage/settings';
 import { keepAlive } from '@/lib/keepAlive';
+import { draftRequestKey, type DraftRequest } from '@/lib/draftRequest';
 import type { Browser } from 'wxt/browser';
-import type { AutofillReport, CheckItem, DraftRequest, FilledField, Framed, MemoryNote, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
+import type { AutofillReport, CheckItem, FilledField, Framed, MemoryNote, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
 
 declare global {
   // Set only in e2e builds
@@ -107,16 +108,12 @@ function clearReportOnNewPath(tabId: number, url: string): Promise<void> {
   return withReports(async () => {
     const stored = await getStoredReport(tabId);
     if (!stored || new URL(stored.url).pathname === new URL(url).pathname) return;
-    await browser.storage.session.remove([reportKey(tabId), draftsKey(tabId)]);
+    await browser.storage.session.remove([reportKey(tabId), draftsKey(tabId), draftRequestKey(tabId)]);
   });
 }
 
 function draftsKey(tabId: number): string {
   return `drafts:${tabId}`;
-}
-
-function draftRequestKey(tabId: number): string {
-  return `draftRequest:${tabId}`;
 }
 
 // Opens the panel for a Draft button on the page and leaves the request for the panel to act on.
@@ -381,7 +378,9 @@ export default defineBackground(() => {
 
   browser.webNavigation.onCommitted.addListener((details) => {
     if (details.frameId !== 0) return;
-    withReports(() => browser.storage.session.remove([reportKey(details.tabId), draftsKey(details.tabId)])).catch((error: unknown) =>
+    withReports(() =>
+      browser.storage.session.remove([reportKey(details.tabId), draftsKey(details.tabId), draftRequestKey(details.tabId)]),
+    ).catch((error: unknown) =>
       logFailure('could not clear the report', error),
     );
     trackSource(details.tabId, details.url).catch((error: unknown) => logFailure('could not track the job source', error));

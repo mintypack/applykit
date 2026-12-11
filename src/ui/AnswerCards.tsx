@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { FIELD_NOT_FOUND } from '@/lib/autofill/notFound';
 import { send } from '@/lib/messaging';
-import type { DraftReply, DraftRequest, ErrorLine, Framed, Posting, QuestionItem } from '@/lib/types';
+import { draftRequestKey, type DraftRequest } from '@/lib/draftRequest';
+import type { DraftReply, ErrorLine, Framed, Posting, QuestionItem } from '@/lib/types';
 
 const SHORTER_NOTE = 'Make it shorter, about half as long';
 const NO_POSTING = 'No posting captured, so drafts use only your profile and master.';
@@ -19,10 +20,6 @@ type StoredDrafts = Record<string, StoredDraft>;
 
 function draftsKey(tabId: number): string {
   return `drafts:${tabId}`;
-}
-
-function draftRequestKey(tabId: number): string {
-  return `draftRequest:${tabId}`;
 }
 
 function entryKey(item: { frameId: number; id: string }): string {
@@ -42,12 +39,13 @@ interface CardProps {
   tabId: number;
   item: Framed<QuestionItem>;
   stored: StoredDraft | undefined;
-  // Changes each time a Draft button on the page asks for this card
-  requested: number | undefined;
+  // Set while a Draft button on the page asks for this card
+  requested: boolean;
+  onRequestHandled: () => void;
   onChange: (next: StoredDraft) => void;
 }
 
-function Card({ tabId, item, stored, requested, onChange }: CardProps) {
+function Card({ tabId, item, stored, requested, onRequestHandled, onChange }: CardProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorLine | null>(null);
   const [inserted, setInserted] = useState(false);
@@ -56,7 +54,7 @@ function Card({ tabId, item, stored, requested, onChange }: CardProps) {
   const noteId = `${cardId(item.frameId, item.id)}-note`;
   const textId = `${cardId(item.frameId, item.id)}-text`;
   const cardRef = useRef<HTMLDivElement>(null);
-  const handledRequest = useRef<number | undefined>(undefined);
+  const handlingRequest = useRef(false);
 
   const typedNote = noteOpen ? note.trim() || null : null;
 
@@ -103,8 +101,14 @@ function Card({ tabId, item, stored, requested, onChange }: CardProps) {
 
   // A request from the page shows the card and drafts it, unless it already has a draft or one is on the way
   useEffect(() => {
-    if (requested === undefined || handledRequest.current === requested) return;
-    handledRequest.current = requested;
+    // The ref keeps a StrictMode second run of this effect from drafting twice
+    if (!requested) {
+      handlingRequest.current = false;
+      return;
+    }
+    if (handlingRequest.current) return;
+    handlingRequest.current = true;
+    onRequestHandled();
     cardRef.current?.scrollIntoView({ block: 'center' });
     if (!stored && !busy) void make(typedNote);
   }, [requested]);
@@ -195,10 +199,10 @@ function storeDraft(key: string, entry: string, next: StoredDraft): void {
 
 export function AnswerCards({ tabId, questions, posting }: AnswerCardsProps) {
   const [drafts, setDrafts] = useState<StoredDrafts>({});
-  const [request, setRequest] = useState<{ entry: string; count: number } | null>(null);
+  // The card a request from the page points at, until that card takes it
+  const [request, setRequest] = useState<string | null>(null);
   const currentKey = useRef('');
   const questionsRef = useRef(questions);
-  const requestCount = useRef(0);
   const key = draftsKey(tabId);
   currentKey.current = key;
   questionsRef.current = questions;
@@ -216,8 +220,7 @@ export function AnswerCards({ tabId, questions, posting }: AnswerCardsProps) {
       browser.storage.session.remove(requestKey).catch((error: unknown) => console.error('Applykit: could not clear the draft request', error));
       const entry = entryKey(value);
       if (!questionsRef.current.some((item) => entryKey(item) === entry)) return;
-      requestCount.current += 1;
-      setRequest({ entry, count: requestCount.current });
+      setRequest(entry);
     };
     void browser.storage.session.get([key, requestKey]).then((stored) => {
       if (!alive) return;
@@ -262,7 +265,8 @@ export function AnswerCards({ tabId, questions, posting }: AnswerCardsProps) {
             tabId={tabId}
             item={item}
             stored={stored?.question === item.label ? stored : undefined}
-            requested={request?.entry === entryKey(item) ? request.count : undefined}
+            requested={request === entryKey(item)}
+            onRequestHandled={() => setRequest(null)}
             onChange={(next) => update(key, entryKey(item), next)}
           />
         );

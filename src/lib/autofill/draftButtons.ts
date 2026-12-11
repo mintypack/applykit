@@ -60,7 +60,12 @@ export function showDraftButtons(questions: QuestionItem[]): HTMLButtonElement[]
   for (const question of questions) {
     const textarea = fieldElements(question.id)[0];
     if (!(textarea instanceof HTMLTextAreaElement)) continue;
-    if (textarea.nextElementSibling?.hasAttribute(DRAFT_HOST_ATTR)) continue;
+    const next = textarea.nextElementSibling;
+    if (next instanceof HTMLElement && next.hasAttribute(DRAFT_HOST_ATTR)) {
+      // A host from this run means a repeated question; any other was left by an earlier content script
+      if (hosts.includes(next)) continue;
+      next.remove();
+    }
     const host = document.createElement('span');
     host.setAttribute(DRAFT_HOST_ATTR, '');
     host.setAttribute('style', HOST_STYLE);

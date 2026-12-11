@@ -52,4 +52,35 @@ describe('App', () => {
     expect(scrolled.mock.contexts).toContain(document.getElementById('answer-3-af-9'));
     await waitFor(async () => expect((await browser.storage.session.get(`draftRequest:${TAB_ID}`))[`draftRequest:${TAB_ID}`]).toBeUndefined());
   });
+  it('a request already stored when the panel mounts drafts its card', async () => {
+    await browser.storage.session.set({ [`report:${TAB_ID}`]: REPORT, [`draftRequest:${TAB_ID}`]: { frameId: 3, id: 'af-9' } });
+    const sendSpy = vi
+      .spyOn(messaging, 'send')
+      .mockImplementation((async (type: string) => (type === 'draft:make' ? { ok: true, text: 'Because.', unverified: [] } : null)) as typeof messaging.send);
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+    render(<App />);
+
+    expect(await screen.findByDisplayValue('Because.')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Apply' }).getAttribute('aria-selected')).toBe('true');
+    expect(sendSpy.mock.calls.filter(([type]) => type === 'draft:make')).toEqual([
+      ['draft:make', { tabId: TAB_ID, question: 'Why this role?', maxLength: 500, note: null }],
+    ]);
+    await waitFor(async () => expect((await browser.storage.session.get(`draftRequest:${TAB_ID}`))[`draftRequest:${TAB_ID}`]).toBeUndefined());
+  });
+
+  it('activating a tab that holds a request switches to Apply', async () => {
+    const OTHER = 7;
+    vi.spyOn(messaging, 'send').mockResolvedValue(null);
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Profile' }));
+    await browser.storage.session.set({ [`draftRequest:${OTHER}`]: { frameId: 0, id: 'af-1' } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole('tab', { name: 'Profile' }).getAttribute('aria-selected')).toBe('true');
+
+    vi.mocked(browser.tabs.query).mockImplementation(async () => [
+      { id: OTHER, title: 'Other', url: 'https://jobs.example.com/other' } as Browser.tabs.Tab,
+    ]);
+    await fakeBrowser.tabs.onActivated.trigger({ tabId: OTHER, windowId: 1 });
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Apply' }).getAttribute('aria-selected')).toBe('true'));
+  });
 });
