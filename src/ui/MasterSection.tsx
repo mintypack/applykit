@@ -10,6 +10,7 @@ export function MasterSection() {
   const [text, setText] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [failure, setFailure] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unsaved = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -28,8 +29,22 @@ export function MasterSection() {
 
   const persist = async (value: string) => {
     unsaved.current = null;
-    await saveMaster(value);
-    setSaved(true);
+    try {
+      await saveMaster(value);
+      setFailure('');
+      setSaved(true);
+    } catch (error) {
+      setSaved(false);
+      setFailure(`Could not save: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  // Replaces the text and drops any pending typed edit so it cannot overwrite the replacement
+  const replaceText = (value: string) => {
+    if (timer.current) clearTimeout(timer.current);
+    unsaved.current = null;
+    setText(value);
+    void persist(value);
   };
 
   const edit = (value: string) => {
@@ -43,18 +58,14 @@ export function MasterSection() {
   const startFromTex = async () => {
     const tex = (await getDefaultResume())?.tex;
     if (tex) {
-      const converted = detex(tex);
-      setText(converted);
-      void persist(converted);
+      replaceText(detex(tex));
     } else {
       fileInput.current?.click();
     }
   };
 
   const importFile = async (file: File) => {
-    const converted = detex(await file.text());
-    setText(converted);
-    void persist(converted);
+    replaceText(detex(await file.text()));
   };
 
   const exportMarkdown = () => {
@@ -78,6 +89,11 @@ export function MasterSection() {
       </label>
       <p className="meta">{text.length} characters</p>
       {text.length > DRAFT_LIMIT && <p className="status bad">Drafts read the first 12,000 characters</p>}
+      {failure && (
+        <p className="status bad" role="alert">
+          {failure}
+        </p>
+      )}
       {saved && (
         <p className="status" role="status">
           Saved

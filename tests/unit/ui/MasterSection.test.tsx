@@ -94,4 +94,35 @@ describe('MasterSection', () => {
     expect(await blob.text()).toBe('hello master');
     expect(revoke).toHaveBeenCalledWith('blob:fake');
   });
+
+  it('writes a pending edit when the panel closes', async () => {
+    const { unmount } = render(<MasterSection />);
+    fireEvent.change(await screen.findByLabelText('Master'), { target: { value: 'late edit' } });
+    unmount();
+    await vi.waitFor(async () => expect((await getMaster()).text).toBe('late edit'));
+  });
+
+  it('shows a failure when saving fails', async () => {
+    render(<MasterSection />);
+    const box = await screen.findByLabelText('Master');
+    vi.spyOn(fakeBrowser.storage.local, 'set').mockRejectedValue(new Error('quota'));
+    vi.useFakeTimers();
+    fireEvent.change(box, { target: { value: 'x' } });
+    await act(() => vi.advanceTimersByTimeAsync(801));
+    expect(screen.getByText('Could not save: quota')).toBeTruthy();
+    expect(screen.queryByText('Saved')).toBeNull();
+  });
+
+  it('an import replaces text typed while it was loading', async () => {
+    await addResume({ name: 'Main', tex: TEX });
+    render(<MasterSection />);
+    const start = await screen.findByText('Start from a .tex file');
+    const box = screen.getByLabelText('Master');
+    vi.useFakeTimers();
+    fireEvent.click(start);
+    fireEvent.change(box, { target: { value: 'typed' } });
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    vi.useRealTimers();
+    await vi.waitFor(async () => expect((await getMaster()).text).toBe('## Skills\n\n- Wrote 7 parsers'));
+  });
 });

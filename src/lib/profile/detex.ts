@@ -1,6 +1,8 @@
 // Turns LaTeX resume source into plain markdown-like text without a model
 
 const ESCAPED: Record<string, string> = { '%': '%', '&': '&', _: '_', $: '$', '#': '#', '{': '{', '}': '}' };
+// Layout commands dropped with this many brace groups
+const DROPPED_GROUPS: Record<string, number> = { vspace: 1, hspace: 1, setlength: 2 };
 const PASS_THROUGH = new Set(['textbf', 'emph', 'textit', 'underline', 'textsc', 'texttt', 'small', 'large']);
 
 // Returns the group text and the index after its closing brace, or null when no group starts at i
@@ -67,13 +69,27 @@ function convert(text: string): string {
         i += 2;
       } else {
         const after = i + 1 + named.length;
-        const single = readGroup(text, skipSpace(text, after));
-        if (named === 'section' || named === 'subsection') {
+        const starred = text[after] === '*';
+        const argStart = starred ? after + 1 : after;
+        const single = readGroup(text, skipSpace(text, argStart));
+        if (named === 'section' || named === 'subsection' || named === 'subsubsection') {
           out += `\n\n## ${convert(single?.[0] ?? '')}\n`;
-          i = single?.[1] ?? after;
+          i = single?.[1] ?? argStart;
         } else if (named === 'item') {
           out += '\n- ';
-          i = after;
+          i = skipOptional(text, after);
+        } else if (named in DROPPED_GROUPS) {
+          i = argStart;
+          for (let n = 0; n < (DROPPED_GROUPS[named] ?? 0); n++) {
+            const group = readGroup(text, skipSpace(text, i));
+            if (!group) break;
+            i = group[1];
+          }
+        } else if (named === 'textcolor') {
+          const color = readGroup(text, skipSpace(text, after));
+          const shown = color ? readGroup(text, skipSpace(text, color[1])) : null;
+          out += convert(shown?.[0] ?? '');
+          i = shown?.[1] ?? color?.[1] ?? after;
         } else if (named === 'resumeItem') {
           out += `\n- ${convert(single?.[0] ?? '')}\n`;
           i = single?.[1] ?? after;
@@ -83,10 +99,15 @@ function convert(text: string): string {
         } else if (named === 'href') {
           const { groups, end } = readGroups(text, after);
           const label = convert(groups[1] ?? '');
-          out += label === '' ? (groups[0] ?? '') : `${label} (${groups[0] ?? ''})`;
+          const url = convert(groups[0] ?? '');
+          out += label === '' ? url : `${label} (${url})`;
           i = end;
         } else if (named === 'begin' || named === 'end') {
           i = skipOptional(text, single?.[1] ?? after);
+          // Environment arguments such as column specs directly follow the name
+          if (named === 'begin') {
+            for (let group = readGroup(text, i); group; group = readGroup(text, i)) i = group[1];
+          }
         } else if (named === 'hfill') {
           out += ' ';
           i = after;

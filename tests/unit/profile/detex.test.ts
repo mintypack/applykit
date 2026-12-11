@@ -55,4 +55,33 @@ describe('detex', () => {
     expect(out).not.toContain('begin');
     expect(out).not.toMatch(/\n{3,}/);
   });
+
+  it('gives starred sections a clean heading', () => {
+    expect(detex(String.raw`\section*{Experience}` + '\n' + String.raw`\subsection*{Extra}`)).toBe('## Experience\n\n## Extra');
+  });
+
+  it('drops layout commands and their arguments', () => {
+    const out = detex(
+      String.raw`\setlength{\parindent}{0pt}
+\vspace{-2pt}
+\vspace*{-4pt}
+\hspace{1em}Alpha \textcolor{red}{hot}
+\begin{tabular*}{\textwidth}{l@{\extracolsep{\fill}}r}
+Left & Right
+\end{tabular*}`,
+    );
+    expect(out).toBe('Alpha hot\n\nLeft & Right');
+  });
+
+  it('drops the optional label of an item', () => {
+    expect(detex(String.raw`\item[--] kept text`)).toBe('- kept text');
+  });
+
+  it('unescapes the url of a link', () => {
+    expect(detex(String.raw`\href{https://a.co/x\_y}{site}`)).toBe('site (https://a.co/x_y)');
+  });
+
+  it('keeps nested and escaped braces and tells a percent sign from a comment', () => {
+    expect(detex(String.raw`\textbf{nested {deep}} \{braces\} 50\% done % gone`)).toBe('nested deep {braces} 50% done');
+  });
 });
