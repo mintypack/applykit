@@ -1,0 +1,138 @@
+const CONTROL_SELECTOR = 'input, select, textarea, button';
+const MAX_ANCESTOR_STEPS = 3;
+const MAX_GROUP_ANCESTOR_STEPS = 5;
+
+function cleanLabel(text: string): string {
+  return text
+    .replace(/[*✱]/g, '')
+    .replace(/\(required\)/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s*:$/, '')
+    .trim();
+}
+
+// Elements in the same tree (document or shadow root) as el
+function treeOf(el: Element): Document | ShadowRoot {
+  return el.getRootNode() as Document | ShadowRoot;
+}
+
+function byId(tree: Document | ShadowRoot, id: string): Element | null {
+  return tree.querySelector(`[id="${id.replace(/["\\]/g, '\\$&')}"]`);
+}
+
+// Text of an element without the text of form controls nested inside it
+function textWithoutControls(el: Element): string {
+  const clone = el.cloneNode(true) as Element;
+  clone.querySelectorAll(CONTROL_SELECTOR).forEach((control) => control.remove());
+  return clone.textContent ?? '';
+}
+
+function labelledByText(el: Element): string {
+  const ids = el.getAttribute('aria-labelledby')?.split(/\s+/).filter(Boolean) ?? [];
+  const tree = treeOf(el);
+  const texts = ids.map((id) => {
+    const target = byId(tree, id);
+    return target ? textWithoutControls(target) : '';
+  });
+  return cleanLabel(texts.join(' '));
+}
+
+function labelForText(el: Element): string {
+  if (!el.id) return '';
+  const labels = Array.from(treeOf(el).querySelectorAll('label')).filter(
+    (label) => label.getAttribute('for') === el.id,
+  );
+  return cleanLabel(labels.map(textWithoutControls).join(' '));
+}
+
+// Text of the label before the control when there is any, since text after it can be help or status text
+function wrappingLabelText(el: Element): string {
+  const label = el.closest('label');
+  if (!label) return '';
+  const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+  const before: string[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const precedes = el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING;
+    if (precedes && !node.parentElement?.closest(CONTROL_SELECTOR)) before.push(node.textContent ?? '');
+  }
+  return cleanLabel(before.join(' ')) || cleanLabel(textWithoutControls(label));
+}
+
+function ariaLabelText(el: Element): string {
+  return cleanLabel(el.getAttribute('aria-label') ?? '');
+}
+
+function legendText(el: Element): string {
+  const legend = el.closest('fieldset')?.querySelector(':scope > legend');
+  return legend ? cleanLabel(textWithoutControls(legend)) : '';
+}
+
+// Label of the closest labelled role=group or role=radiogroup ancestor
+function groupRoleText(el: Element): string {
+  const group = el.closest('[role="group"], [role="radiogroup"]');
+  if (!group) return '';
+  return labelledByText(group) || ariaLabelText(group);
+}
+
+function placeholderText(el: Element): string {
+  return cleanLabel(el.getAttribute('placeholder') ?? '');
+}
+
+// Text of the nearest preceding sibling with text, checking the element and up to 3 ancestors
+function precedingBlockText(el: Element, maxSteps = MAX_ANCESTOR_STEPS): string {
+  let current: Element | null = el;
+  for (let step = 0; step <= maxSteps && current; step++) {
+    let sibling = current.previousSibling;
+    while (sibling) {
+      if (sibling.nodeType === Node.ELEMENT_NODE || sibling.nodeType === Node.TEXT_NODE) {
+        const text = cleanLabel(
+          sibling instanceof Element ? textWithoutControls(sibling) : (sibling.textContent ?? ''),
+        );
+        if (text) return text;
+      }
+      sibling = sibling.previousSibling;
+    }
+    current = current.parentElement;
+  }
+  return '';
+}
+
+// For radios, checkboxes and files the element's own label describes an option or a button, so the group label comes first
+function isGroupedKind(el: Element): boolean {
+  return el instanceof HTMLInputElement && ['radio', 'checkbox', 'file'].includes(el.type);
+}
+
+export function resolveLabel(el: Element): string {
+  const sources: Array<(e: Element) => string> = [
+    labelledByText,
+    labelForText,
+    wrappingLabelText,
+    ariaLabelText,
+    legendText,
+    placeholderText,
+    precedingBlockText,
+  ];
+  if (isGroupedKind(el)) sources.unshift(legendText, groupRoleText);
+  for (const source of sources) {
+    const text = source(el);
+    if (text) return text;
+  }
+  return '';
+}
+
+// Label of a radio or checkbox group: legend, group role, or the text block preceding the first member's container
+export function resolveGroupLabel(first: Element): string {
+  return (
+    legendText(first) ||
+    groupRoleText(first) ||
+    precedingBlockText(first, MAX_GROUP_ANCESTOR_STEPS) ||
+    resolveLabel(first)
+  );
+}
+
+// Text describing one option of a radio or checkbox group
+export function resolveOptionLabel(el: Element): string {
+  const text = labelForText(el) || wrappingLabelText(el) || ariaLabelText(el);
+  return text || cleanLabel(el.getAttribute('value') ?? '');
+}

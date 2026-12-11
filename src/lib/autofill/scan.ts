@@ -1,0 +1,228 @@
+import { browser } from 'wxt/browser';
+import type { FieldKind, ScannedField } from '../types';
+import { resolveGroupLabel, resolveLabel, resolveOptionLabel } from './labels';
+
+export interface ScanOptions {
+  checkGeometry?: boolean;
+  shadowRootOf?: (el: Element) => ShadowRoot | null;
+}
+
+export interface ScanResult {
+  fields: ScannedField[];
+  elements: Map<string, Element[]>;
+}
+
+const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
+const PLACEHOLDER_OPTION = /^(select|choose|please|--)/i;
+const CANDIDATE_SELECTOR = 'input, select, textarea, [role="combobox"], button[aria-haspopup="listbox"]';
+
+let nextId = 1;
+const idsByElement = new WeakMap<Element, string>();
+
+function defaultShadowRootOf(el: Element): ShadowRoot | null {
+  if (browser.dom?.openOrClosedShadowRoot) {
+    try {
+      return browser.dom.openOrClosedShadowRoot(el as HTMLElement);
+    } catch {
+      // The test environment's chrome stub throws; fall back to open roots
+    }
+  }
+  return el.shadowRoot;
+}
+
+function idFor(el: Element): string {
+  let id = idsByElement.get(el);
+  if (!id) {
+    id = `af-${nextId++}`;
+    idsByElement.set(el, id);
+  }
+  return id;
+}
+
+function parentAcrossShadow(el: Element): Element | null {
+  if (el.parentElement) return el.parentElement;
+  const root = el.getRootNode();
+  return root instanceof ShadowRoot ? root.host : null;
+}
+
+function hiddenByStyle(el: Element): boolean {
+  for (let node: Element | null = el; node; node = parentAcrossShadow(node)) {
+    const style = getComputedStyle(node);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return true;
+    if (node === el) {
+      if (/^rect\(\s*0/.test(style.clip)) return true;
+      if (/^inset\(\s*50%/.test(style.clipPath)) return true;
+    }
+    if (node.getAttribute('aria-hidden') === 'true') return true;
+  }
+  return false;
+}
+
+function hiddenByGeometry(el: Element): boolean {
+  const rect = el.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return true;
+  const doc = el.ownerDocument.documentElement;
+  const left = rect.left + window.scrollX;
+  const top = rect.top + window.scrollY;
+  return rect.right + window.scrollX <= 0 || rect.bottom + window.scrollY <= 0 || left >= doc.scrollWidth || top >= doc.scrollHeight;
+}
+
+function isHidden(el: Element, checkGeometry: boolean): boolean {
+  if (el instanceof HTMLInputElement && el.type === 'file') return false;
+  if (hiddenByStyle(el)) return true;
+  return checkGeometry && hiddenByGeometry(el);
+}
+
+function kindOf(el: Element): FieldKind | null {
+  if (el.getAttribute('role') === 'combobox') return 'combobox';
+  if (el instanceof HTMLButtonElement) return el.getAttribute('aria-haspopup') === 'listbox' ? 'combobox' : null;
+  if (el instanceof HTMLTextAreaElement) return 'textarea';
+  if (el instanceof HTMLSelectElement) return 'select';
+  if (!(el instanceof HTMLInputElement) || SKIPPED_INPUT_TYPES.has(el.type)) return null;
+  switch (el.type) {
+    case 'email':
+    case 'tel':
+    case 'url':
+    case 'number':
+    case 'radio':
+    case 'checkbox':
+    case 'file':
+      return el.type;
+    case 'date':
+    case 'datetime-local':
+    case 'month':
+    case 'week':
+    case 'time':
+      return 'date';
+    default:
+      return 'text';
+  }
+}
+
+function listboxOptions(el: Element): string[] {
+  const listboxId = el.getAttribute('aria-controls') ?? el.getAttribute('aria-owns');
+  if (!listboxId) return [];
+  const listbox = (el.getRootNode() as Document | ShadowRoot).querySelector(`[id="${listboxId.replace(/["\\]/g, '\\$&')}"]`);
+  if (!listbox) return [];
+  return Array.from(listbox.querySelectorAll('[role="option"]'))
+    .map((option) => (option.textContent ?? '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+function optionsOf(kind: FieldKind, members: Element[]): string[] {
+  const first = members[0];
+  if (!first) return [];
+  if (kind === 'select') {
+    return Array.from((first as HTMLSelectElement).options)
+      .filter((option) => option.value !== '')
+      .map((option) => (option.textContent ?? '').trim());
+  }
+  if (kind === 'radio' || kind === 'checkboxGroup') return members.map(resolveOptionLabel).filter(Boolean);
+  if (kind === 'combobox') return listboxOptions(first);
+  return [];
+}
+
+function hasValueOf(kind: FieldKind, members: Element[]): boolean {
+  const first = members[0];
+  if (!first) return false;
+  switch (kind) {
+    case 'textarea':
+    case 'text':
+    case 'email':
+    case 'tel':
+    case 'url':
+    case 'number':
+    case 'date':
+      return (first as HTMLInputElement | HTMLTextAreaElement).value.trim() !== '';
+    case 'select': {
+      const selected = (first as HTMLSelectElement).selectedOptions[0];
+      return !!selected && selected.value !== '' && !PLACEHOLDER_OPTION.test((selected.textContent ?? '').trim());
+    }
+    case 'radio':
+      return members.some((member) => (member as HTMLInputElement).checked);
+    case 'file':
+      return ((first as HTMLInputElement).files?.length ?? 0) > 0;
+    case 'combobox':
+      return first instanceof HTMLInputElement && first.value.trim() !== '';
+    default:
+      return false;
+  }
+}
+
+function maxLengthOf(el: Element): number | null {
+  const raw = el.getAttribute('maxlength');
+  if (raw === null) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isNaN(parsed) || parsed < 0 ? null : parsed;
+}
+
+function isRequired(members: Element[]): boolean {
+  return members.some((member) => (member as HTMLInputElement).required || member.getAttribute('aria-required') === 'true');
+}
+
+// Candidate controls of a document or shadow root, with the contents of nested shadow roots in document order
+function collectCandidates(root: Document | ShadowRoot, shadowRootOf: (el: Element) => ShadowRoot | null): Element[] {
+  const found: Element[] = [];
+  for (const el of Array.from(root.querySelectorAll('*'))) {
+    if (el.matches(CANDIDATE_SELECTOR)) found.push(el);
+    const shadow = shadowRootOf(el);
+    if (shadow) found.push(...collectCandidates(shadow, shadowRootOf));
+  }
+  return found;
+}
+
+function getOrCreate<Entry>(map: Map<Node, Map<string, Entry>>, scope: Node): Map<string, Entry> {
+  let groups = map.get(scope);
+  if (!groups) {
+    groups = new Map();
+    map.set(scope, groups);
+  }
+  return groups;
+}
+
+export function scanFields(root: Document, opts: ScanOptions = {}): ScanResult {
+  const checkGeometry = opts.checkGeometry ?? true;
+  const shadowRootOf = opts.shadowRootOf ?? defaultShadowRootOf;
+  const fields: ScannedField[] = [];
+  const elements = new Map<string, Element[]>();
+
+  type Entry = { kind: FieldKind; members: Element[] };
+  const entries: Entry[] = [];
+  // Radios and checkboxes with the same name in the same form (or root) share one entry
+  const grouped = new Map<Node, Map<string, Entry>>();
+
+  for (const el of collectCandidates(root, shadowRootOf)) {
+    const kind = kindOf(el);
+    if (!kind || isHidden(el, checkGeometry)) continue;
+    const input = kind === 'radio' || kind === 'checkbox' ? (el as HTMLInputElement) : null;
+    const groups = input?.name ? getOrCreate(grouped, input.form ?? input.getRootNode()) : null;
+    const key = input ? `${kind}:${input.name}` : '';
+    const existing = groups?.get(key);
+    if (existing) {
+      existing.members.push(el);
+      continue;
+    }
+    const entry: Entry = { kind, members: [el] };
+    entries.push(entry);
+    groups?.set(key, entry);
+  }
+
+  for (const entry of entries) {
+    const kind: FieldKind = entry.kind === 'checkbox' && entry.members.length > 1 ? 'checkboxGroup' : entry.kind;
+    const first = entry.members[0];
+    if (!first) continue;
+    const id = idFor(first);
+    fields.push({
+      id,
+      label: kind === 'radio' || kind === 'checkboxGroup' ? resolveGroupLabel(first) : resolveLabel(first),
+      kind,
+      options: optionsOf(kind, entry.members),
+      required: isRequired(entry.members),
+      maxLength: maxLengthOf(first),
+      hasValue: hasValueOf(kind, entry.members),
+    });
+    elements.set(id, entry.members);
+  }
+
+  return { fields, elements };
+}

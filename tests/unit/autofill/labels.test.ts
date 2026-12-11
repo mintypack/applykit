@@ -1,0 +1,64 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { resolveLabel } from '../../../src/lib/autofill/labels';
+
+function pick(selector: string): Element {
+  const el = document.querySelector(selector);
+  if (!el) throw new Error(`missing ${selector}`);
+  return el;
+}
+
+beforeEach(() => {
+  document.documentElement.innerHTML = readFileSync(resolve(__dirname, '../../fixtures/forms/custom.html'), 'utf8');
+});
+
+describe('resolveLabel', () => {
+  it('uses aria-labelledby text first', () => {
+    expect(resolveLabel(pick('input[name="email"]'))).toBe('Email address');
+  });
+
+  it('prefers aria-labelledby over a label for the same input', () => {
+    const input = pick('#first');
+    input.setAttribute('aria-labelledby', 'email-label');
+    expect(resolveLabel(input)).toBe('Email address');
+  });
+
+  it('uses label[for] and strips the asterisk', () => {
+    expect(resolveLabel(pick('#first'))).toBe('First Name');
+  });
+
+  it('uses a wrapping label and strips the heavy asterisk', () => {
+    expect(resolveLabel(pick('input[name="full_name"]'))).toBe('Full name');
+  });
+
+  it('uses aria-label', () => {
+    expect(resolveLabel(pick('input[name="phone"]'))).toBe('Mobile phone');
+  });
+
+  it('uses the fieldset legend for radios instead of the option label', () => {
+    expect(resolveLabel(pick('input[name="authorized"]'))).toBe('Are you legally authorized to work in the US?');
+  });
+
+  it('uses the placeholder', () => {
+    expect(resolveLabel(pick('input[name="linkedin"]'))).toBe('LinkedIn profile URL');
+  });
+
+  it('uses the nearest preceding text block within three ancestors', () => {
+    expect(resolveLabel(pick('textarea'))).toBe('Describe a project you are proud of');
+  });
+
+  it('strips (required), trailing colons and extra whitespace', () => {
+    const input = pick('#first');
+    input.removeAttribute('id');
+    input.setAttribute('aria-label', '  Home   address (Required) :  ');
+    pick('label[for="first"]').removeAttribute('for');
+    expect(resolveLabel(input)).toBe('Home address');
+  });
+
+  it('returns an empty string when nothing describes the element', () => {
+    const lone = document.createElement('input');
+    document.body.prepend(lone);
+    expect(resolveLabel(lone)).toBe('');
+  });
+});

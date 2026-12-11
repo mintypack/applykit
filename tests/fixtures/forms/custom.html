@@ -1,0 +1,108 @@
+<!-- Hand-written company style application form. No scripts: the e2e test attaches its own submit counter. -->
+<main>
+  <h1>Apply to Acme Robotics</h1>
+  <form id="apply" action="/apply" method="post">
+    <div class="row">
+      <label for="first">First Name *</label>
+      <input id="first" name="first_name" type="text" required maxlength="50" />
+    </div>
+
+    <div class="row">
+      <label>Full name ✱ <input name="full_name" type="text" /></label>
+    </div>
+
+    <div class="row">
+      <span id="email-label">Email address (required):</span>
+      <input name="email" type="email" aria-labelledby="email-label" required />
+    </div>
+
+    <div class="row">
+      <input name="phone" type="tel" aria-label="Mobile phone" />
+    </div>
+
+    <div class="row">
+      <label for="city">City</label>
+      <input id="city" name="city" type="text" value="Austin" />
+    </div>
+
+    <fieldset class="row">
+      <legend>Are you legally authorized to work in the US? *</legend>
+      <label><input type="radio" name="authorized" value="yes" /> Yes</label>
+      <label><input type="radio" name="authorized" value="no" /> No</label>
+    </fieldset>
+
+    <div class="row">
+      <span id="country-label">Country of residence</span>
+      <div id="country" role="combobox" aria-labelledby="country-label" aria-expanded="false" aria-controls="country-list" aria-haspopup="listbox" tabindex="0">Choose a country</div>
+      <ul id="country-list" role="listbox" aria-labelledby="country-label" style="display: none">
+        <li role="option">United States</li>
+        <li role="option">Canada</li>
+        <li role="option">Mexico</li>
+      </ul>
+    </div>
+
+    <div class="row">
+      <label for="source">How did you hear about us?</label>
+      <select id="source" name="source">
+        <option value="">Select one</option>
+        <option value="board">Job board</option>
+        <option value="friend">Friend</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <input name="linkedin" type="url" placeholder="LinkedIn profile URL" />
+    </div>
+
+    <div class="row">
+      <div>Describe a project you are proud of</div>
+      <div>
+        <textarea name="project" maxlength="1000"></textarea>
+      </div>
+    </div>
+
+    <div class="row" style="display: none">
+      <label for="fax">Fax</label>
+      <input id="fax" name="fax" type="text" />
+    </div>
+
+    <div class="row">
+      <label for="nick">Nickname</label>
+      <input id="nick" name="nickname" type="text" style="opacity: 0" />
+    </div>
+
+    <div class="row">
+      <label for="middle">Middle name</label>
+      <input id="middle" name="middle" type="text" aria-hidden="true" />
+    </div>
+
+    <div class="row">
+      <label for="site-offscreen">Website</label>
+      <input id="site-offscreen" name="website" type="text" style="position: absolute; left: -9999px" />
+    </div>
+
+    <div class="row">
+      <label for="site-tiny">Website</label>
+      <input id="site-tiny" name="url" type="text" style="width: 0; height: 0; padding: 0; border: 0" />
+    </div>
+
+    <div class="row">
+      <span id="resume-label">Resume/CV</span>
+      <button type="button">Attach resume</button>
+      <input id="resume" name="resume" type="file" aria-labelledby="resume-label" style="display: none" />
+    </div>
+
+    <div class="row">
+      <label><input type="checkbox" name="privacy" value="yes" /> I agree to the privacy policy</label>
+    </div>
+
+    <div class="row" id="shadow-host">
+      <template shadowrootmode="open">
+        <label for="shadow-input">Referral code</label>
+        <input id="shadow-input" name="referral" type="text" />
+      </template>
+    </div>
+
+    <button type="submit">Submit Application</button>
+  </form>
+</main>
