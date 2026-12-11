@@ -200,9 +200,35 @@ describe('memory storage', () => {
     const notes = (await getMemory()).notes;
     expect(notes).toEqual([fact, { id: expect.any(String), text: 'merged', source: 'style', at: entry.at }]);
     expect(entry.text).toBe('Memory tidied: 2 style notes merged');
-    expect(entry.undo).toEqual({ kind: 'merge', previousNotes: [fact, one, two] });
+    expect(entry.undo).toEqual({ kind: 'merge', previousStyleNotes: [one, two] });
     await undoRemembered(entry.undoId);
     expect((await getMemory()).notes).toEqual([fact, one, two]);
+  });
+
+  it('a manual note edited after a merge keeps its edit when the merge is undone', async () => {
+    const fact = await addNote('fact', 'manual');
+    const one = await addNote('one', 'style');
+    const entry = await applyMerge(['merged'], [fact, one]);
+    await updateNote(fact.id, 'fact, edited');
+    await undoRemembered(entry.undoId);
+    expect((await getMemory()).notes.map((n) => n.text)).toEqual(['fact, edited', 'one']);
+  });
+
+  it('a manual note deleted after a merge stays deleted when the merge is undone', async () => {
+    const fact = await addNote('fact', 'manual');
+    const one = await addNote('one', 'style');
+    const entry = await applyMerge(['merged'], [fact, one]);
+    await deleteNote(fact.id);
+    await undoRemembered(entry.undoId);
+    expect((await getMemory()).notes.map((n) => n.text)).toEqual(['one']);
+  });
+
+  it('a style note added after a merge survives undoing the merge', async () => {
+    const one = await addNote('one', 'style');
+    const entry = await applyMerge(['merged'], [one]);
+    await addNote('later style', 'style');
+    await undoRemembered(entry.undoId);
+    expect((await getMemory()).notes.map((n) => n.text)).toEqual(['one', 'later style']);
   });
 
   it('a manual note stamped later than now is kept once when a merge is undone', async () => {

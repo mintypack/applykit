@@ -81,7 +81,7 @@ export function applyMerge(texts: string[], basedOn: MemoryNote[]): Promise<Reme
     await saveMemory({ ...memory, notes: [...manual, ...merged] });
     const entry: RememberedEntry = {
       text: `Memory tidied: ${memory.notes.length - manual.length} style notes merged`,
-      undo: { kind: 'merge', previousNotes: memory.notes },
+      undo: { kind: 'merge', previousStyleNotes: memory.notes.filter((n) => n.source === 'style') },
       undoId: crypto.randomUUID(),
       at,
     };
@@ -175,8 +175,10 @@ export function undoRemembered(undoId: string): Promise<void> {
     } else if (undo.kind === 'note') {
       await saveMemory({ ...memory, notes: memory.notes.filter((n) => n.id !== undo.id) });
     } else {
-      const later = memory.notes.filter((n) => n.at > entry.at);
-      await saveMemory({ ...memory, notes: [...undo.previousNotes, ...later] });
+      // Manual notes stay as they are now; style notes made after the merge stay too; the merged ones go
+      const kept = memory.notes.filter((n) => n.source === 'manual' || n.at > entry.at);
+      const notes = [...undo.previousStyleNotes, ...kept].sort((a, b) => a.at - b.at);
+      await saveMemory({ ...memory, notes });
     }
     await browser.storage.session.set({ [REMEMBERED_KEY]: list.filter((e) => e.undoId !== undoId) });
   });

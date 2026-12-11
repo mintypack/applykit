@@ -169,7 +169,7 @@ export interface RememberedEntry {
   undo:
     | { kind: 'answer'; key: string; previous: SavedAnswer | null }
     | { kind: 'note'; id: string }
-    | { kind: 'merge'; previousNotes: MemoryNote[] };
+    | { kind: 'merge'; previousStyleNotes: MemoryNote[] };
 }
 
 export type FillOutcome = { ok: true } | { ok: false; reason: string };
