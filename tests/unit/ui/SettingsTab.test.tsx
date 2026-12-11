@@ -84,4 +84,16 @@ describe('SettingsTab', () => {
     const input = (await screen.findByLabelText('API key')) as HTMLInputElement;
     expect(input.type).toBe('password');
   });
+
+  it('a failed connection test shows its hint', async () => {
+    vi.spyOn(browser.runtime, 'sendMessage').mockImplementation(async () => ({
+      ok: false,
+      message: 'LLM request failed (403)',
+      hint: 'Set OLLAMA_ORIGINS',
+    }));
+    render(<SettingsTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByText('LLM request failed (403)')).toBeTruthy();
+    expect(screen.getByText('Set OLLAMA_ORIGINS')).toBeTruthy();
+  });
 });

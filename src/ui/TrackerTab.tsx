@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { browser } from 'wxt/browser';
 import { filterApplications, useApplications } from '@/lib/tracker/useApplications';
 import { ACTIVE_STATUSES, STATUSES, formatShortDate, setStatus, statusClass } from '@/lib/tracker/status';
 import type { ActiveStatus, Application, Status } from '@/lib/types';
@@ -116,6 +117,15 @@ export function TrackerTab() {
         </button>
       )}
       <CsvActions />
+      <div className="row">
+        <button
+          type="button"
+          className="btn quiet"
+          onClick={() => void browser.tabs.create({ url: browser.runtime.getURL('/tracker.html') })}
+        >
+          Open full page
+        </button>
+      </div>
     </section>
   );
 }

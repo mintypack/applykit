@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -33,5 +33,9 @@ describe('built manifest', () => {
 
   it('allows wasm in extension pages', () => {
     expect(manifest.content_security_policy.extension_pages).toContain("'wasm-unsafe-eval'");
+  });
+
+  it('tracker page is built', () => {
+    expect(existsSync(resolve(process.cwd(), '.output/chrome-mv3/tracker.html'))).toBe(true);
   });
 });

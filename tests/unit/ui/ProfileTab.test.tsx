@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { send } from '../../../src/lib/messaging';
+import { saveMaster } from '../../../src/lib/storage/master';
 import { EMPTY_PROFILE, getProfile, saveProfile } from '../../../src/lib/storage/profile';
+import { addResume } from '../../../src/lib/storage/resumes';
 import { ProfileTab } from '../../../src/ui/ProfileTab';
 
 vi.mock('../../../src/lib/messaging', () => ({ send: vi.fn() }));
@@ -106,5 +108,36 @@ describe('ProfileTab dates', () => {
     fireEvent.blur(start);
     expect(screen.queryByText('Use YYYY-MM, like 2024-06')).toBeNull();
     await waitFor(async () => expect((await getProfile()).work[0]?.start).toBe('2021-06'));
+  });
+});
+
+describe('ProfileTab carryover', () => {
+  beforeEach(async () => {
+    fakeBrowser.reset();
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.deleteDatabase('applykit');
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  });
+  afterEach(cleanup);
+
+  it('an empty end date saves as Present', async () => {
+    await saveProfile({ ...EMPTY_PROFILE, work: [{ ...work, end: '2021-05' }] });
+    render(<ProfileTab />);
+    const [end] = (await screen.findAllByLabelText('End (empty is Present)')) as HTMLInputElement[];
+    if (!end) throw new Error('no End field');
+    expect(end.value).toBe('2021-05');
+    fireEvent.change(end, { target: { value: '' } });
+    fireEvent.blur(end);
+    await waitFor(async () => expect((await getProfile()).work[0]?.end).toBeNull());
+  });
+
+  it('ProfileTab lists resumes and the master', async () => {
+    await addResume({ name: 'Backend resume', text: 'one two' });
+    await saveMaster('Everything I have built');
+    render(<ProfileTab />);
+    expect(await screen.findByText('Backend resume')).toBeTruthy();
+    expect(await screen.findByDisplayValue('Everything I have built')).toBeTruthy();
   });
 });

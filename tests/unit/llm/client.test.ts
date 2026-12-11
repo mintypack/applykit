@@ -82,6 +82,12 @@ describe('chatJson', () => {
     expect('reasoning_effort' in lastBody()).toBe(false);
   });
 
+  it('chatJson reads effort from its group', async () => {
+    fetchMock.mockResolvedValue(okResponse('{}'));
+    await chatJson({ ...settings, effort: { autofill: 'low', answers: 'high', tailoring: null } }, 'answers', messages);
+    expect(lastBody().reasoning_effort).toBe('high');
+  });
+
   it('omits Authorization when key empty', async () => {
     fetchMock.mockResolvedValue(okResponse('{}'));
     await chatJson({ ...settings, apiKey: '' }, 'autofill', messages);

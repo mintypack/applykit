@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
 import { listApplications, saveApplication, saveApplications } from '../../../src/lib/storage/applications';
 import { newApplication } from '../../../src/lib/tracker/status';
 import type { Application, Status } from '../../../src/lib/types';
@@ -139,5 +140,13 @@ describe('TrackerTab', () => {
     render(<TrackerTab />);
     expect(await screen.findByText('Close other Applykit tabs and try again')).toBeTruthy();
     vi.restoreAllMocks();
+  });
+
+  it('open full page opens the tracker page', async () => {
+    const create = vi.spyOn(browser.tabs, 'create').mockResolvedValue({} as never);
+    render(<TrackerTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open full page' }));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]?.[0].url).toMatch(/\/tracker\.html$/);
   });
 });
