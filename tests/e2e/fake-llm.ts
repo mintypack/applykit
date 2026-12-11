@@ -19,7 +19,7 @@ function action(field: PromptField): Record<string, string> {
   if (label.includes('referral')) return { id: field.id, action: 'fill', path: 'links.portfolio' };
   // Fields the scanner must skip as hidden; filling them here makes a scanner regression visible
   if (label.includes('fax') || label.includes('middle')) return { id: field.id, action: 'fill', path: 'preferredName' };
-  if (label.includes('sponsorship')) return { id: field.id, action: 'fill', path: 'workAuth.needsSponsorship' };
+  if (label.includes('sponsorship')) return { id: field.id, action: 'fill', path: 'workAuth.needsSponsorshipNow' };
   if (field.kind === 'textarea') return { id: field.id, action: 'question' };
   return { id: field.id, action: 'skip', reason: 'No profile data' };
 }

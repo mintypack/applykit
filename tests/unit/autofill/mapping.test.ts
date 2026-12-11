@@ -11,7 +11,7 @@ const profile: Profile = {
   firstName: 'Ada',
   lastName: 'Lovelace',
   address: { line1: '1 Main St', city: 'Detroit', state: 'MI', postalCode: '48201', country: 'United States' },
-  workAuth: { authorizedUS: true, needsSponsorship: false },
+  workAuth: { authorizedUS: true, sponsorship: 'no' },
   eeo: { ...EMPTY_PROFILE.eeo, gender: 'Prefer not to say' },
   skills: ['Python', 'TypeScript'],
 };
@@ -87,11 +87,11 @@ describe('validateMapping', () => {
 
   it('resolves fill on a boolean path against Yes and No options', () => {
     const results = run(
-      [{ id: 'af-1', action: 'fill', path: 'workAuth.needsSponsorship' }],
+      [{ id: 'af-1', action: 'fill', path: 'workAuth.needsSponsorshipNow' }],
       [field('af-1', 'Need sponsorship?', 'radio', ['Yes', 'No'])],
     );
     expect(results).toEqual([
-      { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'No' }, path: 'workAuth.needsSponsorship' },
+      { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'No' }, path: 'workAuth.needsSponsorshipNow' },
     ]);
   });
 
@@ -159,7 +159,7 @@ describe('validateMapping', () => {
 
   it('checks a boolean path when the model reads the question the other way round', () => {
     const results = run(
-      [{ id: 'af-1', action: 'choose', option: 'Yes', path: 'workAuth.needsSponsorship' }],
+      [{ id: 'af-1', action: 'choose', option: 'Yes', path: 'workAuth.needsSponsorshipNow' }],
       [field('af-1', 'Can you work in the US without sponsorship?', 'radio', ['Yes', 'No'])],
     );
     expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Question may be worded the other way round' }]);
@@ -167,17 +167,17 @@ describe('validateMapping', () => {
 
   it('fills a boolean path without review when the model agrees with the profile', () => {
     const results = run(
-      [{ id: 'af-1', action: 'choose', option: 'No', path: 'workAuth.needsSponsorship' }],
+      [{ id: 'af-1', action: 'choose', option: 'No', path: 'workAuth.needsSponsorshipNow' }],
       [field('af-1', 'Need sponsorship?', 'radio', ['Yes', 'No'])],
     );
     expect(results).toEqual([
-      { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'No' }, path: 'workAuth.needsSponsorship' },
+      { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'No' }, path: 'workAuth.needsSponsorshipNow' },
     ]);
   });
 
   it('checks a reversed reading on an option-less combobox too', () => {
     const results = run(
-      [{ id: 'af-1', action: 'choose', option: 'Yes', path: 'workAuth.needsSponsorship' }],
+      [{ id: 'af-1', action: 'choose', option: 'Yes', path: 'workAuth.needsSponsorshipNow' }],
       [field('af-1', 'Can you work without sponsorship?', 'combobox')],
     );
     expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Question may be worded the other way round' }]);
@@ -204,14 +204,14 @@ describe('validateMapping', () => {
     const results = run(
       [
         { id: 'af-1', action: 'choose', option: 'Female', path: 'eeo.gender' },
-        { id: 'af-2', action: 'choose', option: 'No', path: 'workAuth.needsSponsorship' },
+        { id: 'af-2', action: 'choose', option: 'No', path: 'workAuth.needsSponsorshipNow' },
       ],
       [field('af-1', 'Gender', 'combobox'), field('af-2', 'Need sponsorship?', 'combobox')],
       p,
     );
     expect(results).toEqual([
       { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'Woman' }, path: 'eeo.gender' },
-      { id: 'af-2', outcome: 'fill', value: { kind: 'text', text: 'No' }, path: 'workAuth.needsSponsorship' },
+      { id: 'af-2', outcome: 'fill', value: { kind: 'text', text: 'No' }, path: 'workAuth.needsSponsorshipNow' },
     ]);
   });
 
@@ -257,8 +257,45 @@ describe('validateMapping', () => {
     expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: "Options don't map to Yes or No" }]);
   });
 
+  describe('sponsorship set to future', () => {
+    const future: Profile = { ...profile, workAuth: { authorizedUS: true, sponsorship: 'future' } };
+    const question = field('af-1', 'Will you now require sponsorship?', 'radio', ['Yes', 'No']);
+
+    it('answers No on the now path', () => {
+      const results = run([{ id: 'af-1', action: 'choose', option: 'No', path: 'workAuth.needsSponsorshipNow' }], [question], future);
+      expect(results).toMatchObject([{ outcome: 'fill', value: { kind: 'option', option: 'No' } }]);
+    });
+
+    it('answers Yes on the ever path', () => {
+      const results = run([{ id: 'af-1', action: 'choose', option: 'Yes', path: 'workAuth.needsSponsorshipEver' }], [question], future);
+      expect(results).toMatchObject([{ outcome: 'fill', value: { kind: 'option', option: 'Yes' } }]);
+    });
+
+    it('types Yes into an option-less combobox on the ever path', () => {
+      const results = run(
+        [{ id: 'af-1', action: 'fill', path: 'workAuth.needsSponsorshipEver' }],
+        [field('af-1', 'Will you require sponsorship in the future?', 'combobox')],
+        future,
+      );
+      expect(results).toMatchObject([{ outcome: 'fill', value: { kind: 'text', text: 'Yes' } }]);
+    });
+
+    it('checks a reversed reading on the ever path', () => {
+      const results = run([{ id: 'af-1', action: 'choose', option: 'No', path: 'workAuth.needsSponsorshipEver' }], [question], future);
+      expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Question may be worded the other way round' }]);
+    });
+  });
+
+  it('offers both virtual sponsorship paths and not the raw enum', () => {
+    const user = buildMappingPrompt([field('af-1', 'City')], profile)[1]!.content;
+    const paths = user.split('Profile:')[0]!.split('\n');
+    expect(paths).toContain('workAuth.needsSponsorshipNow');
+    expect(paths).toContain('workAuth.needsSponsorshipEver');
+    expect(paths).not.toContain('workAuth.sponsorship');
+  });
+
   it('checks boolean paths that are unset', () => {
-    const unset: Profile = { ...profile, workAuth: { authorizedUS: null, needsSponsorship: null } };
+    const unset: Profile = { ...profile, workAuth: { authorizedUS: null, sponsorship: null } };
     const results = run(
       [{ id: 'af-1', action: 'choose', option: 'Yes', path: 'workAuth.authorizedUS' }],
       [field('af-1', 'Authorized?', 'radio', ['Yes', 'No'])],
@@ -322,7 +359,7 @@ describe('validateMapping', () => {
 
   it('leaves a single checkbox unticked when the profile says No', () => {
     const results = run(
-      [{ id: 'af-1', action: 'fill', path: 'workAuth.needsSponsorship' }],
+      [{ id: 'af-1', action: 'fill', path: 'workAuth.needsSponsorshipNow' }],
       [field('af-1', 'I will need sponsorship', 'checkbox')],
     );
     expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Profile says No, left unticked' }]);

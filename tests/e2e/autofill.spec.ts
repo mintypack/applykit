@@ -20,7 +20,7 @@ const PROFILE: Profile = {
   phone: '555-0100',
   address: { line1: '1 Analytical Way', city: 'London', state: 'CA', postalCode: '94000', country: 'United States' },
   links: { linkedin: 'https://linkedin.com/in/ada', github: '', portfolio: 'https://ada.example.com' },
-  workAuth: { authorizedUS: true, needsSponsorship: false },
+  workAuth: { authorizedUS: true, sponsorship: 'no' },
   eeo: { gender: '', race: '', hispanicLatino: '', veteran: '', disability: '' },
   work: [],
   education: [],

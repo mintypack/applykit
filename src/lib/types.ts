@@ -35,7 +35,7 @@ export interface Profile {
   phone: string;
   address: { line1: string; city: string; state: string; postalCode: string; country: string };
   links: { linkedin: string; github: string; portfolio: string };
-  workAuth: { authorizedUS: boolean | null; needsSponsorship: boolean | null };
+  workAuth: { authorizedUS: boolean | null; sponsorship: 'no' | 'now' | 'future' | null };
   eeo: { gender: string; race: string; hispanicLatino: string; veteran: string; disability: string }; // '' = unset
   work: WorkEntry[];
   education: EducationEntry[];

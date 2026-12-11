@@ -11,7 +11,7 @@ export const EMPTY_PROFILE: Profile = {
   phone: '',
   address: { line1: '', city: '', state: '', postalCode: '', country: '' },
   links: { linkedin: '', github: '', portfolio: '' },
-  workAuth: { authorizedUS: null, needsSponsorship: null },
+  workAuth: { authorizedUS: null, sponsorship: null },
   eeo: { gender: '', race: '', hispanicLatino: '', veteran: '', disability: '' },
   work: [],
   education: [],
@@ -26,7 +26,10 @@ export async function getProfile(): Promise<Profile> {
     ...stored,
     address: { ...base.address, ...stored?.address },
     links: { ...base.links, ...stored?.links },
-    workAuth: { ...base.workAuth, ...stored?.workAuth },
+    workAuth: {
+      authorizedUS: stored?.workAuth?.authorizedUS ?? base.workAuth.authorizedUS,
+      sponsorship: stored?.workAuth?.sponsorship ?? base.workAuth.sponsorship,
+    },
     eeo: { ...base.eeo, ...stored?.eeo },
   };
 }
@@ -51,12 +54,23 @@ export function currentJob(p: Profile): WorkEntry | null {
   return current.length === 1 ? (current[0] ?? null) : null;
 }
 
+// Sponsorship answers derived from the stored enum, null when unset
+function sponsorshipAnswer(p: Profile, path: string): boolean | null | undefined {
+  const { sponsorship } = p.workAuth;
+  if (path !== 'workAuth.needsSponsorshipNow' && path !== 'workAuth.needsSponsorshipEver') return undefined;
+  if (sponsorship === null) return null;
+  if (path === 'workAuth.needsSponsorshipNow') return sponsorship === 'now';
+  return sponsorship !== 'no';
+}
+
 export function getProfileValue(p: Profile, path: string): string | null {
   if (path === 'fullName') {
     return p.firstName && p.lastName ? `${p.firstName} ${p.lastName}` : null;
   }
   if (path === 'currentCompany') return currentJob(p)?.company || null;
   if (path === 'currentTitle') return currentJob(p)?.title || null;
+  const sponsorship = sponsorshipAnswer(p, path);
+  if (sponsorship !== undefined) return sponsorship === null ? null : sponsorship ? 'Yes' : 'No';
   const value = resolvePath(p, path);
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'string') return value === '' ? null : value;
@@ -68,6 +82,8 @@ export function getProfileValue(p: Profile, path: string): string | null {
 }
 
 export function getProfileBoolean(p: Profile, path: string): boolean | null {
+  const sponsorship = sponsorshipAnswer(p, path);
+  if (sponsorship !== undefined) return sponsorship;
   const value = resolvePath(p, path);
   return typeof value === 'boolean' ? value : null;
 }

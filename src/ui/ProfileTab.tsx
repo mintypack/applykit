@@ -100,6 +100,10 @@ function TriSelect({ label, value, onChange }: { label: string; value: TriState;
   );
 }
 
+function toSponsorship(value: string): Profile['workAuth']['sponsorship'] {
+  return value === 'no' || value === 'now' || value === 'future' ? value : null;
+}
+
 // Fill only the scalar and link fields that are still empty
 function fillEmpty(current: Profile, imported: Partial<Profile>): Profile {
   const next = structuredClone(current);
@@ -262,11 +266,18 @@ export function ProfileTab() {
           value={profile.workAuth.authorizedUS}
           onChange={(value) => commit(edit((draft) => (draft.workAuth.authorizedUS = value)))}
         />
-        <TriSelect
-          label="Needs sponsorship"
-          value={profile.workAuth.needsSponsorship}
-          onChange={(value) => commit(edit((draft) => (draft.workAuth.needsSponsorship = value)))}
-        />
+        <label className="field">
+          <span>Sponsorship</span>
+          <select
+            value={profile.workAuth.sponsorship ?? ''}
+            onChange={(e) => commit(edit((draft) => (draft.workAuth.sponsorship = toSponsorship(e.target.value))))}
+          >
+            <option value="">Not set</option>
+            <option value="no">No, never</option>
+            <option value="now">Yes, I need it now</option>
+            <option value="future">Not now, but in the future (OPT, STEM OPT)</option>
+          </select>
+        </label>
       </section>
 
       <section className="section">

@@ -16,7 +16,7 @@ const profile: Profile = {
   lastName: 'Last',
   email: 'a@b.co',
   work: [{ company: 'Acme', title: 'Dev', location: '', start: '2020-01', end: null, description: '' }],
-  workAuth: { authorizedUS: true, needsSponsorship: false },
+  workAuth: { authorizedUS: true, sponsorship: 'no' },
   skills: ['Python', 'SQL'],
 };
 
@@ -37,6 +37,11 @@ describe('profile storage', () => {
     expect(EMPTY_PROFILE.skills).toEqual([]);
   });
 
+  it('drops unknown workAuth keys from storage', async () => {
+    await fakeBrowser.storage.local.set({ profile: { workAuth: { authorizedUS: true, staleKey: true } } });
+    expect((await getProfile()).workAuth).toEqual({ authorizedUS: true, sponsorship: null });
+  });
+
   it('round-trips a saved profile', async () => {
     await saveProfile(profile);
     expect(await getProfile()).toEqual(profile);
@@ -47,7 +52,7 @@ describe('getProfileValue', () => {
   it('reads array indexes', () => expect(getProfileValue(profile, 'work.0.company')).toBe('Acme'));
   it('maps booleans to Yes/No', () => {
     expect(getProfileValue(profile, 'workAuth.authorizedUS')).toBe('Yes');
-    expect(getProfileValue(profile, 'workAuth.needsSponsorship')).toBe('No');
+    expect(getProfileValue(profile, 'workAuth.needsSponsorshipNow')).toBe('No');
   });
   it('returns null for null booleans', () => {
     expect(getProfileValue(EMPTY_PROFILE, 'workAuth.authorizedUS')).toBeNull();
@@ -85,8 +90,30 @@ describe('current job paths', () => {
   });
 });
 
+describe('sponsorship virtual paths', () => {
+  const withSponsorship = (sponsorship: Profile['workAuth']['sponsorship']): Profile => ({
+    ...EMPTY_PROFILE,
+    workAuth: { authorizedUS: null, sponsorship },
+  });
+  const cases = [
+    ['future', false, true],
+    ['now', true, true],
+    ['no', false, false],
+    [null, null, null],
+  ] as const;
+
+  it.each(cases)('resolves %s to now=%s ever=%s', (sponsorship, now, ever) => {
+    const p = withSponsorship(sponsorship);
+    expect(getProfileBoolean(p, 'workAuth.needsSponsorshipNow')).toBe(now);
+    expect(getProfileBoolean(p, 'workAuth.needsSponsorshipEver')).toBe(ever);
+    const text = (value: boolean | null) => (value === null ? null : value ? 'Yes' : 'No');
+    expect(getProfileValue(p, 'workAuth.needsSponsorshipNow')).toBe(text(now));
+    expect(getProfileValue(p, 'workAuth.needsSponsorshipEver')).toBe(text(ever));
+  });
+});
+
 describe('getProfileBoolean', () => {
-  it('returns the raw boolean', () => expect(getProfileBoolean(profile, 'workAuth.needsSponsorship')).toBe(false));
+  it('returns the raw boolean', () => expect(getProfileBoolean(profile, 'workAuth.needsSponsorshipNow')).toBe(false));
   it('returns null for non-booleans', () => expect(getProfileBoolean(profile, 'email')).toBeNull());
 });
 

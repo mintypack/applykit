@@ -3,7 +3,7 @@ import { currentJob, getProfileBoolean, getProfileList, getProfileValue } from '
 import { otherStateSpellings } from './states';
 import type { FillValue, MappingResult, Profile, ScannedField, Settings } from '../types';
 
-const BOOLEAN_PATHS = new Set(['workAuth.authorizedUS', 'workAuth.needsSponsorship']);
+const BOOLEAN_PATHS = new Set(['workAuth.authorizedUS', 'workAuth.needsSponsorshipNow', 'workAuth.needsSponsorshipEver']);
 // Arrays of objects are sent as context but cannot be fill paths
 const OPTION_KINDS = new Set(['select', 'radio', 'combobox']);
 const OBJECT_LIST_PATHS = new Set(['work', 'education']);
@@ -20,6 +20,7 @@ Rules:
 - Only use paths from the index of available paths. Never invent values or paths.
 - Never guess. If the profile has no matching data, use skip.
 - A field's "section" is the heading or group it sits under. Fields in a section about someone else (references, emergency contact) are not the applicant's: use skip.
+- Use workAuth.needsSponsorshipNow only when the question asks about now or currently alone. Use workAuth.needsSponsorshipEver when the question mentions the future, including "now or in the future".
 - Reply with JSON only, in this shape:
 {"fields":[
 {"id":"af-3","action":"fill","path":"address.city"},
@@ -31,7 +32,7 @@ Rules:
 
 const REVERSED_QUESTION = 'Question may be worded the other way round';
 
-// Dotted leaf paths of the profile, plus the virtual fullName and current job paths
+// Dotted leaf paths of the profile, plus the virtual fullName, current job and sponsorship paths
 function collectPaths(value: unknown, prefix: string, out: string[]): void {
   if (Array.isArray(value)) {
     if (!OBJECT_LIST_PATHS.has(prefix)) out.push(prefix);
@@ -50,7 +51,7 @@ function availablePaths(profile: Profile): string[] {
   const paths = ['fullName'];
   if (currentJob(profile) !== null) paths.push('currentCompany', 'currentTitle');
   collectPaths(profile, '', paths);
-  return paths;
+  return [...paths.filter((path) => path !== 'workAuth.sponsorship'), 'workAuth.needsSponsorshipNow', 'workAuth.needsSponsorshipEver'];
 }
 
 export function buildMappingPrompt(fields: ScannedField[], profile: Profile): ChatMessage[] {

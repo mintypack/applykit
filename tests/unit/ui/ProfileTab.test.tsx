@@ -68,3 +68,21 @@ describe('ProfileTab demographics', () => {
     await waitFor(() => expect((screen.getByLabelText('Race') as HTMLSelectElement).value).toBe('Asian American'));
   });
 });
+
+describe('ProfileTab sponsorship', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(cleanup);
+
+  it('saves the future option', async () => {
+    render(<ProfileTab />);
+    const select = (await screen.findByLabelText('Sponsorship')) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.text)).toEqual([
+      'Not set',
+      'No, never',
+      'Yes, I need it now',
+      'Not now, but in the future (OPT, STEM OPT)',
+    ]);
+    fireEvent.change(select, { target: { value: 'future' } });
+    await waitFor(async () => expect((await getProfile()).workAuth.sponsorship).toBe('future'));
+  });
+});
