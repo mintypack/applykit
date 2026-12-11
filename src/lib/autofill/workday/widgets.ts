@@ -153,7 +153,10 @@ async function fillPicker(input: HTMLInputElement, picker: Element, wanted: stri
   }
   mouseSequence(match);
   const pill = await waitFor(() => picker.querySelector(PILL), PILL_WAIT_MS);
-  return pill ? { ok: true } : CHECK_SELECTION;
+  if (pill) return { ok: true };
+  // A pick that shows no pill may leave the results open, and their rows would be scanned as fields
+  pressKey(input, 'Escape');
+  return CHECK_SELECTION;
 }
 
 function fillMonthYear(parts: Element[], value: FillValue): FillOutcome {

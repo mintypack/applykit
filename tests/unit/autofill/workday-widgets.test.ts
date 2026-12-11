@@ -151,10 +151,11 @@ describe('Workday widgets', () => {
   it('picker clicks only the leaf with the exact text', async () => {
     load('workday-experience-rows.html');
     const { field, els } = fieldOf(scanWorkday(), 'School or University');
-    const enters: string[] = [];
-    els[0]?.addEventListener('keydown', (event) => enters.push((event as KeyboardEvent).key));
+    const keys: string[] = [];
+    els[0]?.addEventListener('keydown', (event) => keys.push((event as KeyboardEvent).key));
     const outcome = await settle(fillWidget(field, els, { kind: 'text', text: 'Sanford Medical Center' }) ?? Promise.reject(new Error('not owned')));
-    expect(enters).toEqual(['Enter']);
+    // Enter runs the search; Escape closes the results once the pick shows no pill
+    expect(keys).toEqual(['Enter', 'Escape']);
     expect(clicks).toHaveLength(1);
     expect(clicks[0]?.getAttribute('data-automation-id')).toBe('menuItem');
     expect(clicks[0]?.textContent?.trim()).toBe('Sanford Medical Center');

@@ -325,4 +325,16 @@ describe('Workday rows in the frame pipeline', () => {
     showField(title?.id ?? '');
     expect(scrolled.mock.contexts).toEqual([input('[name="jobTitle"]')]);
   });
+
+  it('a school pick that shows no pill closes the results before the page is scanned', async () => {
+    load('workday-experience.html');
+    // No field of study, so no later picker search closes the school results by chance
+    const done = prepareFrame({ profile: profileWith([], [{ ...DEGREE, field: '' }]), resumeId: null, getResume: async () => null, scanOptions: { checkGeometry: false } });
+    await vi.runAllTimersAsync();
+    const { report, pending } = await done;
+    expect(clickedText('[data-automation-id="menuItem"]')).toEqual(['Sanford Medical Center']);
+    expect(checks(report)).toContain('Education 1: School or University: Check the selection');
+    expect(document.querySelector('[data-automation-id="promptLeafNode"]')).toBeNull();
+    expect([...report.toCheck, ...pending].filter((item) => item.label === '')).toEqual([]);
+  });
 });
