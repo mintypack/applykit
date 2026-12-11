@@ -33,6 +33,12 @@ describe('fillElement', () => {
     expect(screen.getByTestId('state').textContent).toBe('Ada');
   });
 
+  it('reports a value the field did not accept', async () => {
+    document.body.innerHTML = '<input type="number" aria-label="years">';
+    const input = el<HTMLInputElement>('input');
+    expect(await fillElement([input], 'text', { kind: 'text', text: 'lots' })).toEqual({ ok: false, reason: 'Value was not accepted' });
+  });
+
   it('selects a native option by text', async () => {
     document.body.innerHTML = '<select><option value="">Select</option><option value="b">Job board</option></select>';
     const select = el<HTMLSelectElement>('select');

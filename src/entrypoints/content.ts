@@ -1,6 +1,6 @@
 import { listen, send } from '../lib/messaging';
 import { extractPostingText } from '../lib/page/posting';
-import { applyMapping, prepareFrame, showField } from '../lib/autofill/frame';
+import { applyMapping, isChatWidgetFrame, prepareFrame, showField } from '../lib/autofill/frame';
 import { insertIntoField } from '../lib/autofill/insert';
 import { removeDraftButtons, showDraftButtons } from '../lib/autofill/draftButtons';
 
@@ -28,7 +28,7 @@ export default defineContentScript({
       'frame:prepare': async ({ profile, resumeId, frameId: id }) => {
         frameId = id;
         removeDraftButtons();
-        if (isTinyChildFrame()) return null;
+        if (isTinyChildFrame() || (window !== window.top && isChatWidgetFrame())) return null;
         return prepareFrame({ profile, resumeId, getResume: (id) => send('resume:pdf', { resumeId: id }) });
       },
       'frame:apply': async ({ results }) => {

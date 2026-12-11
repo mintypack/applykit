@@ -20,6 +20,7 @@ const REPORT: AutofillReport = {
 };
 
 const TAB_ID = 5;
+const PDF = { name: 'cv.pdf', type: 'application/pdf', bytes: new ArrayBuffer(4) };
 
 // The fake browser has no current window, so the active tab query is stubbed
 async function seedTab() {
@@ -80,8 +81,8 @@ describe('ApplyTab', () => {
 
   it('runs autofill with the default resume and shows Filling... meanwhile', async () => {
     const tabId = await seedTab();
-    await addResume({ name: 'first' });
-    const second = await addResume({ name: 'second' });
+    await addResume({ name: 'first', pdf: PDF });
+    const second = await addResume({ name: 'second', pdf: PDF });
     expect(second.isDefault).toBe(false);
     let finish: (report: AutofillReport) => void = () => undefined;
     const sendSpy = vi.spyOn(messaging, 'send').mockImplementation(() => new Promise((resolve) => (finish = resolve as typeof finish)));
@@ -94,6 +95,23 @@ describe('ApplyTab', () => {
     expect(sendSpy).toHaveBeenCalledWith('autofill:run', { tabId, resumeId: select.value });
     finish(REPORT);
     expect(await screen.findByText('Veteran status')).toBeTruthy();
+  });
+
+  it('lists only resumes that have a PDF', async () => {
+    await seedTab();
+    await addResume({ name: 'tex only', tex: '\\documentclass{article}' });
+    await addResume({ name: 'with pdf', pdf: PDF });
+    render(<ApplyTab />);
+    const select = (await screen.findByLabelText('Applying with')) as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['with pdf']);
+  });
+
+  it('shows Unlabelled field for a to-check row with no label', async () => {
+    const tabId = await seedTab();
+    const report: AutofillReport = { ...REPORT, toCheck: [{ frameId: 0, id: 'af-2', label: '', section: '', reason: 'Value was not accepted' }] };
+    await browser.storage.session.set({ [`report:${tabId}`]: report });
+    render(<ApplyTab />);
+    expect(await screen.findByText('Unlabelled field')).toBeTruthy();
   });
 
   it('says so when there are no resumes', async () => {

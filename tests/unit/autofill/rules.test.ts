@@ -107,6 +107,10 @@ describe('matchRule', () => {
     },
   );
 
+  it("Work Preferences is the applicant's section", () => {
+    expect(matchRule(field('Email', 'email', [], 'Work Preferences'), profile)?.path).toBe('email');
+  });
+
   it('fills a field in an applicant section', () => {
     expect(matchRule(field('Email', 'email', [], 'Personal information'), profile)?.path).toBe('email');
   });

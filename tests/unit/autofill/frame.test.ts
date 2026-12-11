@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyMapping, prepareFrame } from '../../../src/lib/autofill/frame';
+import { applyMapping, isChatWidgetFrame, prepareFrame, showField } from '../../../src/lib/autofill/frame';
 import { matchSavedAnswer, savedKey } from '../../../src/lib/autofill/savedAnswers';
 import { scanFields } from '../../../src/lib/autofill/scan';
 import { EMPTY_PROFILE } from '../../../src/lib/storage/profile';
@@ -60,9 +60,9 @@ describe('prepareFrame', () => {
     expect(getResume).not.toHaveBeenCalled();
   });
 
-  it('reports No resume selected when the stored pdf is missing', async () => {
+  it('reports a chosen resume without a PDF', async () => {
     const { report } = await prepareFrame({ profile, resumeId: 'r1', getResume: async () => null, scanOptions });
-    expect(report.toCheck).toContainEqual(expect.objectContaining({ reason: 'No resume selected' }));
+    expect(report.toCheck).toContainEqual(expect.objectContaining({ reason: 'The chosen resume has no PDF' }));
   });
 
   it('attaches the resume when one is stored', async () => {
@@ -96,6 +96,7 @@ describe('prepareFrame', () => {
     for (const src of ['https://www.google.com/recaptcha/api2/anchor', 'https://www.google.com/recaptcha/api2/bframe']) {
       const frame = document.createElement('iframe');
       vi.spyOn(frame, 'getAttribute').mockReturnValue(src);
+      vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ width: 300, height: 78 } as DOMRect);
       document.body.append(frame);
     }
     const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
@@ -106,9 +107,52 @@ describe('prepareFrame', () => {
     // The src is faked on the instance because happy-dom logs an error when it is asked to load an iframe page
     const frame = document.createElement('iframe');
     vi.spyOn(frame, 'getAttribute').mockReturnValue('https://www.google.com/recaptcha/api2/anchor');
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ width: 300, height: 78 } as DOMRect);
     document.body.append(frame);
     const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
     expect(report.toCheck).toContainEqual({ id: '', label: 'Captcha', section: '', reason: 'Solve this one yourself' });
+  });
+
+  it('invisible recaptcha is not reported', async () => {
+    const frame = document.createElement('iframe');
+    vi.spyOn(frame, 'getAttribute').mockReturnValue('https://www.google.com/recaptcha/api2/anchor');
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ width: 0, height: 0 } as DOMRect);
+    document.body.append(frame);
+    const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+    expect(report.toCheck.some((item) => item.label === 'Captcha')).toBe(false);
+  });
+
+  it('reports a captcha frame that is tall enough to solve', async () => {
+    const frame = document.createElement('iframe');
+    vi.spyOn(frame, 'getAttribute').mockReturnValue('https://www.google.com/recaptcha/api2/anchor');
+    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue({ width: 300, height: 78 } as DOMRect);
+    document.body.append(frame);
+    const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+    expect(report.toCheck.some((item) => item.label === 'Captcha')).toBe(true);
+  });
+});
+
+describe('isChatWidgetFrame', () => {
+  const run = () => isChatWidgetFrame(scanOptions);
+
+  it('chat widget frame is skipped', () => {
+    document.body.innerHTML = '<form><input type="text" aria-label="Message"><button>Send</button></form>';
+    expect(run()).toBe(true);
+  });
+
+  it('keeps a sparse frame that has a file input', () => {
+    document.body.innerHTML = '<input type="file" aria-label="Resume">';
+    expect(run()).toBe(false);
+  });
+
+  it('keeps a sparse frame whose fields sit in an application form', () => {
+    document.body.innerHTML = '<form aria-label="Apply for this job"><input type="text" aria-label="Email"></form>';
+    expect(run()).toBe(false);
+  });
+
+  it('keeps a frame with three fields', () => {
+    document.body.innerHTML = '<input aria-label="First name"><input aria-label="Last name"><input aria-label="Email">';
+    expect(run()).toBe(false);
   });
 });
 
@@ -235,5 +279,24 @@ describe('applyMapping', () => {
     await prepared();
     const report = await applyMapping([{ id: 'af-nope', outcome: 'check', reason: 'x' }], () => undefined);
     expect(report).toEqual({ filled: [], toCheck: [], questions: [] });
+  });
+});
+
+describe('showField', () => {
+  it('called twice keeps the original outline', async () => {
+    vi.useFakeTimers();
+    try {
+      const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+      const id = report.filled[0]?.id ?? '';
+      const el = document.querySelector<HTMLElement>(`[name="first_name"]`);
+      if (!el) throw new Error('missing first_name');
+      el.style.outline = '1px dotted red';
+      showField(id);
+      showField(id);
+      vi.advanceTimersByTime(5000);
+      expect(el.style.outline).toBe('red dotted 1px');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

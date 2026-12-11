@@ -7,6 +7,7 @@ const OPTION_WAIT_MS = 1500;
 const OPTION_POLL_MS = 25;
 export const OPTION_NOT_FOUND: FillOutcome = { ok: false, reason: 'Option not found in list' };
 const NO_RESUME: FillOutcome = { ok: false, reason: 'No resume selected' };
+const NOT_ACCEPTED: FillOutcome = { ok: false, reason: 'Value was not accepted' };
 export const WRONG_VALUE: FillOutcome = { ok: false, reason: 'Value does not fit this field' };
 
 export function normalize(text: string | null): string {
@@ -82,7 +83,7 @@ export function fillTextLike(el: HTMLInputElement | HTMLTextAreaElement, text: s
   fire(el, 'input');
   fire(el, 'change');
   fire(el, 'blur');
-  return { ok: true };
+  return el.value === text ? { ok: true } : NOT_ACCEPTED;
 }
 
 function fillSelect(el: HTMLSelectElement, wanted: string[]): FillOutcome {

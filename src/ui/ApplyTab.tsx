@@ -88,8 +88,9 @@ export function ApplyTab() {
 
   useEffect(() => {
     void listResumes().then((all) => {
-      setResumes(all);
-      setResumeId((current) => current || (all.find((r) => r.isDefault) ?? all[0])?.id || '');
+      const withPdf = all.filter((r) => r.pdfName !== null);
+      setResumes(withPdf);
+      setResumeId((current) => current || (withPdf.find((r) => r.isDefault) ?? withPdf[0])?.id || '');
     });
   }, []);
 
@@ -304,7 +305,7 @@ export function ApplyTab() {
                 {report.toCheck.map((item) => (
                   <li key={`${item.frameId}:${item.id}:${item.label}`}>
                     <div>
-                      {item.label}
+                      {item.label || 'Unlabelled field'}
                       <small>{item.reason}</small>
                     </div>
                     {item.id !== '' && (

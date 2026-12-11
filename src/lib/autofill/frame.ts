@@ -16,6 +16,9 @@ export interface PrepareInput {
   scanOptions?: Partial<ScanOptions>;
 }
 
+const MIN_CAPTCHA_HEIGHT = 30;
+const APPLICATION_FORM = /resume|cover letter|apply/i;
+const MIN_FORM_FIELDS = 3;
 const CAPTCHA_SRC = /recaptcha|hcaptcha|challenges\.cloudflare\.com/;
 export const ACCENT = 'oklch(0.76 0.08 185)';
 const HIGHLIGHT_MS = 2000;
@@ -25,6 +28,8 @@ const TERMS = /\bI (agree|accept)\b.*\b(terms|privacy policy)\b/i;
 
 let scan: ScanResult | null = null;
 let workday = false;
+// Outline and restore timer of elements currently highlighted by showField
+const highlighted = new WeakMap<HTMLElement, { outline: string; timer: ReturnType<typeof setTimeout> }>();
 // Ids prepare left to check, so apply can arm them for learning with its own
 let preparedCheckIds: string[] = [];
 
@@ -90,6 +95,25 @@ function withoutRows(scanned: ScanResult, owned: Set<Element>): ScanResult {
   return { fields, elements: new Map(fields.map((field) => [field.id, scanned.elements.get(field.id) ?? []])) };
 }
 
+// Text a form is named by: its aria-label, id, name and any legend or heading inside it
+function formLabel(form: HTMLFormElement): string {
+  const headings = Array.from(form.querySelectorAll('legend, h1, h2, h3, h4')).map((el) => el.textContent ?? '');
+  return [form.getAttribute('aria-label'), form.id, form.getAttribute('name'), ...headings].join(' ');
+}
+
+// True for a child frame that looks like a chat or support widget: no file input, under 3 fields, and no application form around them
+export function isChatWidgetFrame(options?: Partial<ScanOptions>): boolean {
+  const { fields, elements } = scanFields(document, options);
+  if (fields.length >= MIN_FORM_FIELDS || fields.some((field) => field.kind === 'file')) return false;
+  const inApplicationForm = fields.some((field) =>
+    (elements.get(field.id) ?? []).some((el) => {
+      const form = el.closest('form');
+      return form !== null && APPLICATION_FORM.test(formLabel(form));
+    }),
+  );
+  return !inApplicationForm;
+}
+
 export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> {
   disarmLearning();
   preparedCheckIds = [];
@@ -104,7 +128,7 @@ export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> 
   scan = { fields: probed.fields, elements: new Map([...scanned.elements, ...(rows?.elements ?? [])]) };
   const report = rows?.report ?? emptyReport();
   const pending: ScannedField[] = [];
-  let resumeFile: Promise<File | undefined> | null = null;
+  let resumeFile: Promise<File | null | undefined> | null = null;
 
   for (const field of scan.fields) {
     if (field.hasValue) continue;
@@ -124,8 +148,8 @@ export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> 
     }
     if (match.value.kind === 'resume') {
       const { resumeId, getResume } = input;
-      resumeFile ??= resumeId === null ? Promise.resolve(undefined) : getResume(resumeId).then((pdf) => (pdf ? resumeToFile(pdf) : undefined));
-      let file: File | undefined;
+      resumeFile ??= resumeId === null ? Promise.resolve(undefined) : getResume(resumeId).then((pdf) => (pdf ? resumeToFile(pdf) : null));
+      let file: File | null | undefined;
       try {
         file = await resumeFile;
       } catch (error) {
@@ -133,7 +157,7 @@ export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> 
         continue;
       }
       if (!file) {
-        report.toCheck.push(checkItem(field, 'No resume selected'));
+        report.toCheck.push(checkItem(field, file === null ? 'The chosen resume has no PDF' : 'No resume selected'));
         continue;
       }
       await fillAndRecord(field, match.value, 'rule', report, file);
@@ -142,7 +166,9 @@ export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> 
     await fillAndRecord(field, match.value, 'rule', report);
   }
 
-  const hasCaptcha = Array.from(document.querySelectorAll('iframe')).some((frame) => CAPTCHA_SRC.test(frame.getAttribute('src') ?? ''));
+  const hasCaptcha = Array.from(document.querySelectorAll('iframe')).some(
+    (frame) => CAPTCHA_SRC.test(frame.getAttribute('src') ?? '') && frame.getBoundingClientRect().height >= MIN_CAPTCHA_HEIGHT,
+  );
   if (hasCaptcha) report.toCheck.push({ id: '', label: 'Captcha', section: '', reason: 'Solve this one yourself' });
   preparedCheckIds = report.toCheck.map((item) => item.id);
   return { report, pending };
@@ -189,9 +215,13 @@ export function showField(id: string): void {
   const el = scan?.elements.get(id)?.[0];
   if (!(el instanceof HTMLElement)) return;
   el.scrollIntoView({ block: 'center' });
-  const previous = el.style.outline;
+  const active = highlighted.get(el);
+  if (active) clearTimeout(active.timer);
+  const outline = active ? active.outline : el.style.outline;
   el.style.outline = `2px solid ${ACCENT}`;
-  setTimeout(() => {
-    el.style.outline = previous;
+  const timer = setTimeout(() => {
+    el.style.outline = outline;
+    highlighted.delete(el);
   }, HIGHLIGHT_MS);
+  highlighted.set(el, { outline, timer });
 }

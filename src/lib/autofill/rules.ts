@@ -14,7 +14,7 @@ const CHOICE_KINDS: FieldKind[] = ['select', 'radio', 'combobox'];
 // Labels about someone or something other than the applicant
 const NOT_THE_APPLICANT = /\b(birth|citizenship|extension|alternate|alternative|secondary|country code|phone code|dial(ing)? code|type|cover letter|employers?|compan(y|ies)|references?|referr\w*|supervisors?|managers?|school|emergency|spouse|relative)\b/;
 // Sections that collect someone else's contact details
-export const OTHER_PERSON_SECTION = /reference|emergency/i;
+export const OTHER_PERSON_SECTION = /\breferences?\b|\bemergency\b/i;
 const MAX_RULE_LABEL_WORDS = 6;
 const HOW_DID_YOU_HEAR = /how did you (hear|find|learn) about|where did you (hear|find|learn) about|how did you hear/i;
 
