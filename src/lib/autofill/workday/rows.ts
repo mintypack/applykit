@@ -12,6 +12,7 @@ const BAD_DATE = 'Profile date is not YYYY-MM';
 const NO_END = 'No end date in your profile';
 const NOT_IN_PROFILE = 'already on the page, not in your profile';
 const NO_ROW = 'could not add a row';
+const CHECK_ROWS = 'check the rows on the page';
 const FAILED: FillOutcome = { ok: false, reason: 'Could not fill this field' };
 
 type RowFieldKind = 'text' | 'textarea' | 'checkbox' | 'date' | 'picker' | 'dropdown';
@@ -28,9 +29,9 @@ interface Section<E> {
   heading: string; // the aria-labelledby of the section
   name: string; // the row label in the report, "Work 1"
   fields: RowField<E>[];
-  // Row fields and entry values that must agree, ignoring case and surrounding space, for a row to be the entry's
-  keyFields: string[];
-  key: (entry: E) => string[];
+  belongs: (row: Row, entry: E) => boolean;
+  // A non-empty row that matches nothing and could be an entry's own half-filled row, so no Add is clicked
+  blocksAdd?: (row: Row) => boolean;
 }
 
 interface Row {
@@ -64,8 +65,7 @@ const WORK: Section<WorkEntry> = {
     { name: 'endDate', kind: 'date', want: (e) => (e.end === null ? null : date(e.end)) },
     { name: 'roleDescription', kind: 'textarea', want: (e) => text(e.description) },
   ],
-  keyFields: ['companyName', 'jobTitle'],
-  key: (e) => [e.company, e.title],
+  belongs: (row, e) => same(rowValue(row, 'companyName'), e.company) && same(rowValue(row, 'jobTitle'), e.title),
 };
 
 const EDUCATION: Section<EducationEntry> = {
@@ -79,8 +79,14 @@ const EDUCATION: Section<EducationEntry> = {
     // A degree still in progress has no end year to give (M16)
     { name: 'lastYearAttended', kind: 'date', want: (e) => (e.end === null ? { check: NO_END } : date(e.end)) },
   ],
-  keyFields: ['school'],
-  key: (e) => [e.school],
+  // By the school pill; with no pill (a missed pick) by Degree, plus the From year when the row has one
+  belongs: (row, e) => {
+    const school = rowValue(row, 'school');
+    if (school !== '') return same(school, e.school);
+    const from = rowValue(row, 'firstYearAttended');
+    return rowValue(row, 'degree') !== '' && same(rowValue(row, 'degree'), e.degree) && (from === '' || same(from, e.start.slice(0, 4)));
+  },
+  blocksAdd: (row) => rowValue(row, 'school') === '',
 };
 
 const FIELD_KINDS: Record<RowFieldKind, FieldKind> = {
@@ -148,12 +154,10 @@ function same(a: string, b: string): boolean {
   return normalize(a).toLowerCase() === normalize(b).toLowerCase();
 }
 
-function belongsTo<E>(row: Row, entry: E, section: Section<E>): boolean {
-  const values = section.key(entry);
-  return section.keyFields.every((name, i) => {
-    const field = row.fields.find((f) => f.name === name);
-    return field !== undefined && same(shown(field), values[i] ?? '');
-  });
+// What the named field of a row shows; '' when the row has no such field
+function rowValue(row: Row, name: string): string {
+  const field = row.fields.find((f) => f.name === name);
+  return field ? shown(field) : '';
 }
 
 async function fillRow<E>(row: Row, entry: E, rowName: string, section: Section<E>, report: FrameReport): Promise<void> {
@@ -191,6 +195,7 @@ async function fillSection<E>(doc: Document, section: Section<E>, entries: E[], 
   const assigned = new Map<Element, E>();
   const unplaced = [...entries];
   const emptyPanels: Element[] = [];
+  let addBlocked = false;
 
   for (const [position, panel] of panels(container).entries()) {
     const row = readRow(panel, section);
@@ -198,10 +203,11 @@ async function fillSection<E>(doc: Document, section: Section<E>, entries: E[], 
       emptyPanels.push(panel);
       continue;
     }
-    const index = unplaced.findIndex((entry) => belongsTo(row, entry, section));
+    const index = unplaced.findIndex((entry) => section.belongs(row, entry));
     const entry = unplaced[index];
     if (entry === undefined) {
       report.toCheck.push({ id: row.fields[0]?.id ?? '', label: `${section.name} ${position + 1}`, reason: NOT_IN_PROFILE });
+      addBlocked ||= section.blocksAdd?.(row) ?? false;
       continue;
     }
     assigned.set(panel, entry);
@@ -211,9 +217,15 @@ async function fillSection<E>(doc: Document, section: Section<E>, entries: E[], 
   const waiting = unplaced.splice(emptyPanels.length);
   unplaced.forEach((entry, i) => assigned.set(emptyPanels[i] as Element, entry));
 
+  if (addBlocked) {
+    const count = panels(container).length;
+    waiting.forEach((_, j) => report.toCheck.push({ id: '', label: `${section.name} ${count + j + 1}`, reason: CHECK_ROWS }));
+  }
+  const toAdd = addBlocked ? [] : waiting;
+
   // workday-notes.md: one add-button per section, with no type attribute, so it is found by its automation id only
   const add = container.querySelector(ADD_BUTTON);
-  for (let i = 0; i < waiting.length; i++) {
+  for (let i = 0; i < toAdd.length; i++) {
     const before = panels(container);
     let added: Element | null = null;
     if (add instanceof HTMLElement) {
@@ -221,12 +233,12 @@ async function fillSection<E>(doc: Document, section: Section<E>, entries: E[], 
       added = await waitFor(() => panels(container).find((panel) => !before.includes(panel)) ?? null, ADD_WAIT_MS);
     }
     if (!added) {
-      waiting.slice(i).forEach((_, j) => {
+      toAdd.slice(i).forEach((_, j) => {
         report.toCheck.push({ id: '', label: `${section.name} ${before.length + j + 1}`, reason: NO_ROW });
       });
       break;
     }
-    assigned.set(added, waiting[i] as E);
+    assigned.set(added, toAdd[i] as E);
   }
 
   for (const [position, panel] of panels(container).entries()) {

@@ -281,6 +281,27 @@ describe('Workday rows', () => {
     expect(clicks.filter((target) => target.closest('button')?.textContent?.trim() === 'Delete')).toEqual([]);
   });
 
+  it('an education row with no school is matched by degree and From year, and School is retried', async () => {
+    load('workday-experience-rows.html');
+    // The row as a first run left it: Degree and years set, the School pick missed
+    el('[data-automation-id="formField-degree"] button').textContent = 'Bachelor of Science';
+    type('[id$="--firstYearAttended-dateSectionYear-input"]', '2016');
+    const { report } = await run(profileWith([], [DEGREE]));
+    expect(addClicks(EDUCATION_SECTION)).toBe(0);
+    expect(clickedText('[data-automation-id="menuItem"]')).toEqual(['Sanford Medical Center']);
+    expect(input('[id$="--lastYearAttended-dateSectionYear-input"]').value).toBe('2020');
+    expect(checks(report).some((text) => text.includes('not in your profile') || text.includes('check the rows'))).toBe(false);
+  });
+
+  it('an education row with no school that matches nothing blocks Add', async () => {
+    load('workday-experience-rows.html');
+    el('[data-automation-id="formField-degree"] button').textContent = 'Master of Arts';
+    const { report } = await run(profileWith([], [DEGREE]));
+    expect(addClicks(EDUCATION_SECTION)).toBe(0);
+    expect(clicks).toEqual([]);
+    expect(checks(report)).toEqual(['Education 1: already on the page, not in your profile', 'Education 2: check the rows on the page']);
+  });
+
   it('the Certifications Add button is never clicked', async () => {
     load('workday-experience.html');
     await run(profileWith([JOB_A, JOB_B, JOB_C], [DEGREE, DEGREE]));
