@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillElement } from '../../../src/lib/autofill/fill';
+import type { FillValue } from '../../../src/lib/types';
 
 function el<T extends Element>(selector: string): T {
   const found = document.querySelector<T>(selector);
@@ -164,5 +165,50 @@ describe('fillElement', () => {
     expect(result).toEqual({ ok: false, reason: 'Option not found in list' });
     expect(onSubmit).not.toHaveBeenCalled();
     expect(onButton).not.toHaveBeenCalled();
+  });
+
+  it('types the first spelling, then the alternative, into an input combobox', async () => {
+    document.body.innerHTML = '<input id="cb" role="combobox" />';
+    const input = el<HTMLInputElement>('#cb');
+    input.addEventListener('input', () => {
+      document.querySelectorAll('.menu').forEach((m) => m.remove());
+      if (input.value !== 'Michigan') return;
+      const menu = document.createElement('div');
+      menu.className = 'menu';
+      menu.innerHTML = '<div role="option">Michigan</div>';
+      document.body.append(menu);
+    });
+    const picked = vi.fn();
+    document.body.addEventListener('click', (e) => {
+      if ((e.target as Element).getAttribute('role') === 'option') picked();
+    });
+    const value: FillValue = { kind: 'text', text: 'MI', alternatives: ['Michigan'] };
+    expect(await fillElement([input], 'combobox', value)).toEqual({ ok: true });
+    expect(picked).toHaveBeenCalledOnce();
+  });
+
+  it('picks the alternative spelling from a button-style listbox', async () => {
+    document.body.innerHTML = `
+      <button id="cb" type="button" aria-haspopup="listbox" aria-controls="lb">Select</button>
+      <ul id="lb" role="listbox" hidden><li role="option">Minnesota</li><li role="option">Michigan</li></ul>`;
+    const button = el('#cb');
+    const listbox = el('#lb');
+    button.addEventListener('mousedown', () => listbox.removeAttribute('hidden'));
+    const picked = vi.fn();
+    listbox.querySelectorAll('li')[1]?.addEventListener('click', picked);
+    const value: FillValue = { kind: 'text', text: 'MI', alternatives: ['Michigan'] };
+    expect(await fillElement([button], 'combobox', value)).toEqual({ ok: true });
+    expect(picked).toHaveBeenCalledOnce();
+  });
+
+  it('does not expand a text value that has no alternatives', async () => {
+    document.body.innerHTML = `
+      <div id="cb" role="combobox" aria-controls="lb" tabindex="0">Choose</div>
+      <ul id="lb" role="listbox"><li role="option">Oregon</li></ul>`;
+    const picked = vi.fn();
+    document.querySelector('li')?.addEventListener('click', picked);
+    const result = await fillElement([el('#cb')], 'combobox', { kind: 'text', text: 'OR' });
+    expect(result).toEqual({ ok: false, reason: 'Option not found in list' });
+    expect(picked).not.toHaveBeenCalled();
   });
 });

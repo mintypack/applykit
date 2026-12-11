@@ -60,6 +60,31 @@ describe('validateMapping', () => {
     expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: "Profile value isn't one of the options" }]);
   });
 
+  it('resolves a state abbreviation to the spelled-out option', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'address.state' }],
+      [field('af-1', 'State', 'select', ['Minnesota', 'Michigan', 'Mississippi'])],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'Michigan' }, path: 'address.state' },
+    ]);
+  });
+
+  it('gives an option-less state combobox the other spelling as an alternative', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'address.state' }],
+      [field('af-1', 'State', 'combobox', [])],
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'MI', alternatives: ['Michigan'] }, path: 'address.state' },
+    ]);
+  });
+
+  it('gives a plain state text box the stored value only', () => {
+    const results = run([{ id: 'af-1', action: 'fill', path: 'address.state' }], [field('af-1', 'State')]);
+    expect(results).toEqual([{ id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'MI' }, path: 'address.state' }]);
+  });
+
   it('resolves fill on a boolean path against Yes and No options', () => {
     const results = run(
       [{ id: 'af-1', action: 'fill', path: 'workAuth.needsSponsorship' }],
@@ -72,7 +97,6 @@ describe('validateMapping', () => {
 
   it.each([
     ['Woman', 'eeo.gender', ['Man', 'Non-binary', 'Prefer not to say']],
-    ['MI', 'address.state', ['Mississippi', 'Michigan']],
     ['United States', 'address.country', ['United States of America', 'United States Minor Outlying Islands']],
   ])('checks fill of %s when no single option matches by whole word', (value, path, options) => {
     const [group, key] = path.split('.') as ['eeo' | 'address', string];

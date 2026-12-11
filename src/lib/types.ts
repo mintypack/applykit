@@ -87,7 +87,7 @@ export interface ScannedField {
 }
 
 export type FillValue =
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; alternatives?: string[] } // alternatives: other spellings to try when matching a list option
   | { kind: 'option'; option: string }
   | { kind: 'options'; options: string[] }
   | { kind: 'check'; checked: boolean }

@@ -22,9 +22,19 @@ function pickMatch<Item>(items: Item[], wanted: string, textOf: (item: Item) => 
   return items.find((item) => normalize(textOf(item)).toLowerCase() === lower) ?? null;
 }
 
-function choiceText(value: FillValue): string | null {
-  if (value.kind === 'option') return value.option;
-  if (value.kind === 'text') return value.text;
+// Spellings to try in order: the value, then its alternatives
+function choiceTexts(value: FillValue): string[] | null {
+  if (value.kind === 'option') return [value.option];
+  if (value.kind === 'text') return [value.text, ...(value.alternatives ?? [])];
+  return null;
+}
+
+// First match of each wanted spelling in turn, using the exact then case-insensitive rules
+function pickFirstMatch<Item>(items: Item[], wanted: string[], textOf: (item: Item) => string): Item | null {
+  for (const text of wanted) {
+    const match = pickMatch(items, text, textOf);
+    if (match !== null) return match;
+  }
   return null;
 }
 
@@ -64,9 +74,9 @@ function fillTextLike(el: HTMLInputElement | HTMLTextAreaElement, text: string):
   return { ok: true };
 }
 
-function fillSelect(el: HTMLSelectElement, wanted: string): FillOutcome {
+function fillSelect(el: HTMLSelectElement, wanted: string[]): FillOutcome {
   const options = Array.from(el.options);
-  const option = pickMatch(options, wanted, (o) => o.textContent ?? '') ?? pickMatch(options, wanted, (o) => o.value);
+  const option = pickFirstMatch(options, wanted, (o) => o.textContent ?? '') ?? pickFirstMatch(options, wanted, (o) => o.value);
   if (!option) return OPTION_NOT_FOUND;
   setNativeValue(el, option.value);
   fire(el, 'input');
@@ -74,9 +84,9 @@ function fillSelect(el: HTMLSelectElement, wanted: string): FillOutcome {
   return { ok: true };
 }
 
-function fillRadio(members: Element[], wanted: string): FillOutcome {
+function fillRadio(members: Element[], wanted: string[]): FillOutcome {
   const radios = members.filter((m): m is HTMLInputElement => m instanceof HTMLInputElement);
-  const match = pickMatch(radios, wanted, resolveOptionLabel);
+  const match = pickFirstMatch(radios, wanted, resolveOptionLabel);
   if (!match) return OPTION_NOT_FOUND;
   if (!match.checked) match.click();
   return { ok: true };
@@ -131,23 +141,33 @@ function candidateOptions(el: Element, before: Set<Element>): Element[] {
   return visibleOptions(el.ownerDocument).filter((option) => !before.has(option));
 }
 
-async function fillCombobox(el: Element, wanted: string): Promise<FillOutcome> {
+// Opens the list and waits for an option matching any of the spellings; null when none shows up
+async function findComboboxOption(el: Element, before: Set<Element>, wanted: string[]): Promise<Element | null> {
+  const deadline = Date.now() + OPTION_WAIT_MS;
+  for (;;) {
+    const match = pickFirstMatch(candidateOptions(el, before), wanted, (option) => option.textContent ?? '');
+    if (match) return match;
+    if (Date.now() >= deadline) return null;
+    await sleep(OPTION_POLL_MS);
+  }
+}
+
+async function fillCombobox(el: Element, wanted: string[]): Promise<FillOutcome> {
   const before = new Set(visibleOptions(el.ownerDocument));
   const priorText = el instanceof HTMLInputElement ? el.value : '';
   mouseSequence(el);
-  if (el instanceof HTMLInputElement) {
-    setNativeValue(el, wanted);
-    fire(el, 'input');
-  }
-  const deadline = Date.now() + OPTION_WAIT_MS;
-  for (;;) {
-    const match = pickMatch(candidateOptions(el, before), wanted, (option) => option.textContent ?? '');
+  // An input is filtered by typing each spelling in turn; any other trigger just lists its options
+  const typed = el instanceof HTMLInputElement ? wanted : [null];
+  for (const text of typed) {
+    if (el instanceof HTMLInputElement && text !== null) {
+      setNativeValue(el, text);
+      fire(el, 'input');
+    }
+    const match = await findComboboxOption(el, before, wanted);
     if (match) {
       mouseSequence(match);
       return { ok: true };
     }
-    if (Date.now() >= deadline) break;
-    await sleep(OPTION_POLL_MS);
   }
   if (el instanceof HTMLInputElement) {
     setNativeValue(el, priorText);
@@ -166,7 +186,7 @@ export async function fillElement(els: Element[], kind: FieldKind, value: FillVa
       if (value.kind !== 'resume') return WRONG_VALUE;
       return first instanceof HTMLInputElement ? fillFile(first, resumeFile) : WRONG_VALUE;
     case 'radio': {
-      const wanted = choiceText(value);
+      const wanted = choiceTexts(value);
       return wanted === null ? WRONG_VALUE : fillRadio(els, wanted);
     }
     case 'checkbox':
@@ -175,11 +195,11 @@ export async function fillElement(els: Element[], kind: FieldKind, value: FillVa
       if (value.kind === 'options') return fillCheckboxes(els, value.options);
       return value.kind === 'option' ? fillCheckboxes(els, [value.option]) : WRONG_VALUE;
     case 'select': {
-      const wanted = choiceText(value);
+      const wanted = choiceTexts(value);
       return wanted === null || !(first instanceof HTMLSelectElement) ? WRONG_VALUE : fillSelect(first, wanted);
     }
     case 'combobox': {
-      const wanted = choiceText(value);
+      const wanted = choiceTexts(value);
       return wanted === null ? WRONG_VALUE : fillCombobox(first, wanted);
     }
     default:

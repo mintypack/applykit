@@ -1,5 +1,6 @@
 import { chatJson, type ChatMessage } from '../llm/client';
 import { currentJob, getProfileBoolean, getProfileList, getProfileValue } from '../storage/profile';
+import { otherStateSpellings } from './states';
 import type { FillValue, MappingResult, Profile, ScannedField, Settings } from '../types';
 
 const BOOLEAN_PATHS = new Set(['workAuth.authorizedUS', 'workAuth.needsSponsorship']);
@@ -125,6 +126,11 @@ function readsReversed(field: ScannedField, entry: Record<string, unknown>, path
   return read !== null && read !== answer;
 }
 
+// The profile value plus, for the state path only, its other spelling
+function wantedForms(path: string, value: string): string[] {
+  return path === 'address.state' ? [value, ...otherStateSpellings(value)] : [value];
+}
+
 function mapFill(field: ScannedField, entry: Record<string, unknown>, profile: Profile): MappingResult {
   const path = knownPath(entry, profile);
   if (path === null) return check(field.id, 'No profile data');
@@ -141,14 +147,19 @@ function mapFill(field: ScannedField, entry: Record<string, unknown>, profile: P
   }
   const text = getProfileValue(profile, path);
   if (text === null) return check(field.id, 'No profile data');
-  return fill(field.id, { kind: 'text', text }, path);
+  // Choice fields may list the state in the other spelling
+  const alternatives = OPTION_KINDS.has(field.kind) ? wantedForms(path, text).slice(1) : [];
+  const value: FillValue = alternatives.length > 0 ? { kind: 'text', text, alternatives } : { kind: 'text', text };
+  return fill(field.id, value, path);
 }
 
 function mapFillToOption(field: ScannedField, path: string, profile: Profile): MappingResult {
   const value = getProfileValue(profile, path);
   if (value === null) return check(field.id, 'No profile data');
-  const loose = field.options.filter((o) => containsWholeWord(o, value) || containsWholeWord(value, o));
-  const option = findOption(field.options, value) ?? (loose.length === 1 ? (loose[0] ?? null) : null);
+  const forms = wantedForms(path, value);
+  const loose = field.options.filter((o) => forms.some((form) => containsWholeWord(o, form) || containsWholeWord(form, o)));
+  const exact = forms.map((form) => findOption(field.options, form)).find((o) => o !== null) ?? null;
+  const option = exact ?? (loose.length === 1 ? (loose[0] ?? null) : null);
   if (option === null) return check(field.id, "Profile value isn't one of the options");
   return fill(field.id, { kind: 'option', option }, path);
 }
@@ -195,7 +206,7 @@ function mapChoose(field: ScannedField, entry: Record<string, unknown>, profile:
   if (option === null) return check(field.id, "Model picked an option that isn't on the form");
   const value = getProfileValue(profile, path);
   if (value === null) return check(field.id, 'No profile data');
-  const review = optionMatchesValue(option, value) ? undefined : `Model chose "${option}"`;
+  const review = wantedForms(path, value).some((form) => optionMatchesValue(option, form)) ? undefined : `Model chose "${option}"`;
   return fill(field.id, { kind: 'option', option }, path, review);
 }
 
