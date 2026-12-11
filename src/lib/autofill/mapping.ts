@@ -201,9 +201,13 @@ function mapChoose(field: ScannedField, entry: Record<string, unknown>, profile:
   if (Array.isArray(entry.options)) return mapMultiChoice(field, entry.options as unknown[], path, profile);
 
   const picked = str(entry.option);
-  // A Yes or No answer needs a boolean profile path behind it
-  if (picked !== null && yesNo(picked) !== null && !BOOLEAN_PATHS.has(path)) {
-    return check(field.id, 'Answer this one yourself');
+  // A Yes or No answer needs a boolean path or a profile value that itself reads as Yes or No
+  const pickedYes = picked === null ? null : yesNo(picked);
+  if (pickedYes !== null && !BOOLEAN_PATHS.has(path)) {
+    const value = getProfileValue(profile, path);
+    const profileYes = value === null ? null : yesNo(value);
+    if (profileYes === null) return check(field.id, 'Answer this one yourself');
+    if (profileYes !== pickedYes) return check(field.id, REVERSED_QUESTION);
   }
   // The site loads the options only when opened, so the profile value is typed in
   if (OPTION_KINDS.has(field.kind) && field.options.length === 0) return mapFill(field, entry, profile);

@@ -210,6 +210,48 @@ describe('validateMapping', () => {
     expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Answer this one yourself' }]);
   });
 
+  it('fills a Yes or No pick when the text profile value at the path says the same', () => {
+    const p = { ...profile, eeo: { ...profile.eeo, hispanicLatino: 'No' } };
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'No', path: 'eeo.hispanicLatino' }],
+      [field('af-1', 'Hispanic or Latino?', 'combobox', ['Select One', 'Yes', 'No'])],
+      p,
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'No' }, path: 'eeo.hispanicLatino' },
+    ]);
+  });
+
+  it('checks a Yes or No pick that disagrees with the text profile value', () => {
+    const p = { ...profile, eeo: { ...profile.eeo, hispanicLatino: 'Yes' } };
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'No', path: 'eeo.hispanicLatino' }],
+      [field('af-1', 'Hispanic or Latino?', 'combobox', ['Select One', 'Yes', 'No'])],
+      p,
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Question may be worded the other way round' }]);
+  });
+
+  it('checks a Yes pick on a path whose value is not Yes or No', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'Yes', path: 'address.city' }],
+      [field('af-1', 'Do you live in Detroit?', 'radio', ['Yes', 'No'])],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Answer this one yourself' }]);
+  });
+
+  it('fills a veteran Yes or No pick when the profile value starts with the same word', () => {
+    const p = { ...profile, eeo: { ...profile.eeo, veteran: 'No' } };
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'No', path: 'eeo.veteran' }],
+      [field('af-1', 'Are you a protected veteran?', 'radio', ['Yes', 'No'])],
+      p,
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'No' }, path: 'eeo.veteran' },
+    ]);
+  });
+
   it('checks a Yes or No answer with a non-boolean path on an option-less select', () => {
     const results = run(
       [{ id: 'af-1', action: 'choose', option: 'No', path: 'address.country' }],
