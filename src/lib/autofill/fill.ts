@@ -187,7 +187,7 @@ async function fillCombobox(el: Element, wanted: string[]): Promise<FillOutcome>
 // Types a value into a field's own elements; only those elements and role=option items of its listbox are ever clicked
 export async function fillElement(els: Element[], kind: FieldKind, value: FillValue, resumeFile?: File): Promise<FillOutcome> {
   const first = els[0];
-  if (!first) return { ok: false, reason: 'Field not found on page' };
+  if (!first?.isConnected) return { ok: false, reason: 'Field not found on page' };
   switch (kind) {
     case 'file':
       if (value.kind !== 'resume') return WRONG_VALUE;

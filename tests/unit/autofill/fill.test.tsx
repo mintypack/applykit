@@ -33,6 +33,12 @@ describe('fillElement', () => {
     expect(screen.getByTestId('state').textContent).toBe('Ada');
   });
 
+  it('a field no longer on the page is not filled', async () => {
+    const input = document.createElement('input');
+    expect(await fillElement([input], 'text', { kind: 'text', text: 'Ada' })).toEqual({ ok: false, reason: 'Field not found on page' });
+    expect(input.value).toBe('');
+  });
+
   it('reports a value the field did not accept', async () => {
     document.body.innerHTML = '<input type="number" aria-label="years">';
     const input = el<HTMLInputElement>('input');
