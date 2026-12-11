@@ -17,3 +17,5 @@ dist/
 
 .output/
 .wxt/
+test-results/
+playwright-report/
