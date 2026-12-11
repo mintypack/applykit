@@ -177,11 +177,17 @@ test('custom form fills what is visible and leaves traps and unknowns alone', as
     const button = document.querySelector('button[type="submit"]');
     button?.addEventListener('click', () => counts.clicks++);
     document.querySelector('form')?.addEventListener('submit', () => counts.submits++);
-    // The fixture has no script, so choosing an option is emulated here
+    // The fixture has no script, so the combobox is emulated here: mousedown opens the listbox, and options work only while it is open
+    const combobox = document.querySelector('#country');
+    const listbox = document.querySelector<HTMLElement>('#country-list');
+    combobox?.addEventListener('mousedown', () => {
+      listbox?.style.removeProperty('display');
+      combobox.setAttribute('aria-expanded', 'true');
+    });
     document.querySelectorAll('[role="option"]').forEach((option) =>
       option.addEventListener('click', () => {
-        const combobox = document.querySelector('#country');
-        if (combobox) combobox.textContent = option.textContent;
+        if (combobox?.getAttribute('aria-expanded') !== 'true') return;
+        combobox.textContent = option.textContent;
       }),
     );
   });
@@ -193,6 +199,7 @@ test('custom form fills what is visible and leaves traps and unknowns alone', as
   await expect(page.locator('input[name="phone"]')).toHaveValue('555-0100');
   await expect(page.locator('input[name="linkedin"]')).toHaveValue('https://linkedin.com/in/ada');
   await expect(page.locator('#shadow-input')).toHaveValue('https://ada.example.com');
+  await expect(page.locator('#country')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#country')).toHaveText('United States');
   expect(await fileNames(page, '#resume')).toEqual([PDF_NAME]);
 

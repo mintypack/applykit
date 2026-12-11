@@ -8,7 +8,7 @@ export const GENERIC_PLACEHOLDER = /^(type|enter|write)( your)? (response|answer
 
 function cleanLabel(text: string): string {
   return text
-    .replace(/[*✱]/g, '')
+    .replace(/[*\u2731]/g, '')
     .replace(/\(required\)/gi, '')
     .replace(/\s+/g, ' ')
     .trim()

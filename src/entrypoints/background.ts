@@ -73,8 +73,12 @@ function runAutofillOnce(tabId: number, resumeId: string | null): Promise<Autofi
 }
 
 export default defineBackground(() => {
-  void browser.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-  void browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  browser.storage.local
+    .setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+    .catch((error: unknown) => logFailure('could not restrict storage to trusted contexts', error));
+  browser.sidePanel
+    .setPanelBehavior({ openPanelOnActionClick: true })
+    .catch((error: unknown) => logFailure('could not set the side panel to open from the toolbar', error));
 
   listen({
     'llm:test': async () => testConnection(await getSettings()),
