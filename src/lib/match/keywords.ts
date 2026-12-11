@@ -1,5 +1,5 @@
 import { keepAlive } from '../keepAlive';
-import { chatJson } from '../llm/client';
+import { chatJson, LlmError } from '../llm/client';
 import { cacheKeywords, getCachedKeywords, postingHash } from '../storage/keywordCache';
 import { getSettings } from '../storage/settings';
 import type { Keyword, Keywords, Settings } from '../types';
@@ -49,7 +49,7 @@ export function cleanKeywords(raw: unknown): Keywords {
   const seen = new Set<string>();
   const high = cleanList(object.high, seen, MAX_HIGH);
   const low = cleanList(object.low, seen, MAX_LOW);
-  if (high.length + low.length === 0) throw new Error('The model found no keywords in this posting');
+  if (high.length + low.length === 0) throw new LlmError('The model found no keywords in this posting');
   return { title: text(object.title), company: text(object.company), location: text(object.location), high, low };
 }
 
@@ -67,7 +67,8 @@ async function fetchKeywords(hash: string, posting: { title: string; text: strin
   const cached = await getCachedKeywords(hash);
   if (cached) return cached;
   const keywords = await keepAlive(extractKeywords(await getSettings(), posting));
-  await cacheKeywords(hash, keywords);
+  // A failed cache write must not discard the model's answer
+  await cacheKeywords(hash, keywords).catch((error: unknown) => console.error('Applykit: could not cache the keywords', error));
   return keywords;
 }
 

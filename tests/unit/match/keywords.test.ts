@@ -31,6 +31,12 @@ describe('cleanKeywords', () => {
     expect(cleaned).toMatchObject({ title: '', company: '', location: '' });
   });
 
+  it('trims and caps variants and drops empty terms', () => {
+    const variants = ['  a ', 'b', 'c', 'd', 'e', 'f', 'g'];
+    const cleaned = cleanKeywords({ high: [{ term: '  ', variants: [] }, { term: ' Rust ', variants }, { term: '', variants: [] }] });
+    expect(cleaned.high).toEqual([{ term: 'Rust', variants: ['a', 'b', 'c', 'd', 'e'] }]);
+  });
+
   it('empty lists throw the no-keywords message', () => {
     expect(() => cleanKeywords({ high: [], low: [] })).toThrow('The model found no keywords in this posting');
     expect(() => cleanKeywords('nope')).toThrow('The model found no keywords in this posting');
@@ -49,6 +55,13 @@ describe('keywordsForPosting', () => {
     const posting = { title: 'Dev', text: 'concurrent posting' };
     await Promise.all([keywordsForPosting(posting), keywordsForPosting(posting)]);
     expect(chatJson).toHaveBeenCalledTimes(1);
+  });
+
+  it('still returns the keywords when the cache write fails', async () => {
+    vi.spyOn(fakeBrowser.storage.local, 'set').mockRejectedValue(new Error('quota'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const keywords = await keywordsForPosting({ title: 'Dev', text: 'uncacheable posting' });
+    expect(keywords.high).toEqual([{ term: 'Go', variants: [] }]);
   });
 
   it('different text is a different entry', async () => {

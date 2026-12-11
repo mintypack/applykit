@@ -940,6 +940,16 @@ describe('match:keywords', () => {
     });
   });
 
+  it('turns a reply with no keywords into a message', async () => {
+    await browser.storage.session.set({ 'posting:7': { url: 'https://jobs.example.com/3', title: 'Dev', text: 'Yet another posting text', at: 1 } });
+    vi.mocked(chatJson).mockResolvedValue({ high: [], low: [] });
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'match:keywords', tabId: 7 })).toEqual({
+      ok: false,
+      message: 'The model found no keywords in this posting',
+    });
+  });
+
   it('turns a model failure into a reply', async () => {
     await browser.storage.session.set({ 'posting:7': { url: 'https://jobs.example.com/2', title: 'Dev', text: 'A different posting text', at: 1 } });
     vi.mocked(chatJson).mockRejectedValue(new LlmError('Could not reach the model', { hint: 'Check Ollama' }));
