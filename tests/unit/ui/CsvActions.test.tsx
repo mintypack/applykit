@@ -76,4 +76,13 @@ describe('CsvActions', () => {
     expect(lines[1]).toMatch(/^Newer,/);
     expect(lines[2]).toMatch(/^Older,/);
   });
+
+  it('export failure is shown', async () => {
+    render(<CsvActions />);
+    vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('Close other Applykit tabs and try again');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect(await screen.findByText('Close other Applykit tabs and try again')).toBeTruthy();
+  });
 });

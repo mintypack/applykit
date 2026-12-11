@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatShortDate, newApplication, setStatus, todayIso } from '../../../src/lib/tracker/status';
+import { formatShortDate, newApplication, setStatus, statusClass, todayIso } from '../../../src/lib/tracker/status';
 
 describe('status helpers', () => {
   it('todayIso uses the local date', () => {
@@ -61,5 +61,8 @@ describe('status helpers', () => {
   it('moving to Interviewing from Saved also sets the applied date', () => {
     const app = newApplication({ title: 'T', company: 'C' }, '2026-12-11');
     expect(setStatus(app, 'Interviewing', '2026-12-14').appliedDate).toBe('2026-12-14');
+  });
+  it('statusClass lowercases the status', () => {
+    expect(statusClass('Interviewing')).toBe('status-interviewing');
   });
 });

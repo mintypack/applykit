@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listApplications, saveApplication, saveApplications } from '../../../src/lib/storage/applications';
 import { newApplication } from '../../../src/lib/tracker/status';
 import type { Application, Status } from '../../../src/lib/types';
@@ -18,7 +18,10 @@ describe('TrackerTab', () => {
       req.onerror = () => reject(req.error);
     });
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
 
   it('lists jobs with counts per filter', async () => {
     await saveApplications([
@@ -108,5 +111,33 @@ describe('TrackerTab', () => {
     other.postMessage('changed');
     expect(await screen.findByText('Other page')).toBeTruthy();
     other.close();
+  });
+
+  it('colours the status by its class', async () => {
+    await saveApplications([app('Won', 'Acme', 'Offer'), app('Lost', 'Initech', 'Rejected')]);
+    render(<TrackerTab />);
+    await screen.findByText('Won');
+    expect(screen.getByText('Offer', { selector: 'span' }).className).toBe('status-offer');
+    expect(screen.getByText('Rejected', { selector: 'span' }).className).toBe('status-rejected');
+  });
+
+  it('falls back to All when the active filter disappears', async () => {
+    await saveApplication(app('Only saved', 'Acme', 'Saved'));
+    render(<TrackerTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Saved 1' }));
+    fireEvent.click(screen.getByText('Only saved'));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Applied' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Saved/ })).toBeNull());
+    expect(screen.getByRole('button', { name: 'All 1' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('shows the error when the list cannot load', async () => {
+    vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('Close other Applykit tabs and try again');
+    });
+    render(<TrackerTab />);
+    expect(await screen.findByText('Close other Applykit tabs and try again')).toBeTruthy();
+    vi.restoreAllMocks();
   });
 });

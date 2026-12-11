@@ -366,3 +366,27 @@ textarea:focus-visible,
 .tracker-filters {
   flex-wrap: wrap;
 }
+
+.status-offer,
+.status-accepted {
+  color: var(--ok);
+}
+
+.status-screening,
+.status-interviewing {
+  color: var(--warn);
+}
+
+.status-rejected {
+  color: var(--bad);
+}
+
+.status-saved,
+.status-applied {
+  color: var(--accent);
+}
+
+.status-ghosted,
+.status-withdrawn {
+  color: var(--muted);
+}

@@ -5,10 +5,12 @@ import { CLOSED_STATUSES } from './status';
 
 export function useApplications(): {
   apps: Application[];
+  error: string;
   reload: () => Promise<void>;
   save: (app: Application) => Promise<void>;
 } {
   const [apps, setApps] = useState<Application[]>([]);
+  const [error, setError] = useState('');
 
   const reload = useCallback(async () => {
     setApps(await listApplications());
@@ -22,9 +24,16 @@ export function useApplications(): {
   useEffect(() => {
     let alive = true;
     const load = () =>
-      void listApplications().then((all) => {
-        if (alive) setApps(all);
-      });
+      void listApplications().then(
+        (all) => {
+          if (!alive) return;
+          setApps(all);
+          setError('');
+        },
+        (failure: unknown) => {
+          if (alive) setError(failure instanceof Error ? failure.message : String(failure));
+        },
+      );
     load();
     const stop = onApplicationsChanged(load);
     return () => {
@@ -33,7 +42,7 @@ export function useApplications(): {
     };
   }, []);
 
-  return { apps, reload, save };
+  return { apps, error, reload, save };
 }
 
 export function filterApplications(

@@ -28,7 +28,12 @@ export function CsvActions({ onImported }: { onImported?: (plan: ImportPlan) => 
   };
 
   const exportCsv = async () => {
-    downloadFile(`applykit-jobs-${todayIso()}.csv`, 'text/csv', applicationsToCsv(await listApplications()));
+    setProblem('');
+    try {
+      downloadFile(`applykit-jobs-${todayIso()}.csv`, 'text/csv', applicationsToCsv(await listApplications()));
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    }
   };
 
   return (

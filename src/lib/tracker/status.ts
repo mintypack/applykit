@@ -6,6 +6,10 @@ export const STATUSES: readonly Status[] = [...ACTIVE_STATUSES, ...CLOSED_STATUS
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+export function statusClass(status: Status): string {
+  return `status-${status.toLowerCase()}`;
+}
+
 export function isStatus(value: unknown): value is Status {
   return typeof value === 'string' && (STATUSES as readonly string[]).includes(value);
 }

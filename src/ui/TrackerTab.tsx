@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { filterApplications, useApplications } from '@/lib/tracker/useApplications';
-import { ACTIVE_STATUSES, STATUSES, formatShortDate, setStatus } from '@/lib/tracker/status';
+import { ACTIVE_STATUSES, STATUSES, formatShortDate, setStatus, statusClass } from '@/lib/tracker/status';
 import type { ActiveStatus, Application, Status } from '@/lib/types';
 import { CsvActions } from './CsvActions';
 
@@ -21,7 +21,10 @@ function TrackerRow({ app, save }: { app: Application; save: (app: Application) 
       <button type="button" className="tracker-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="card-title">{app.title}</span>
         <span className="meta">{subtitle}</span>
-        <span className="meta">{`${app.status} ${formatShortDate(app.statusDate)}`}</span>
+        <span className="meta">
+          <span className={statusClass(app.status)}>{app.status}</span>
+          {` ${formatShortDate(app.statusDate)}`}
+        </span>
       </button>
       {open && (
         <dl className="tracker-detail">
@@ -58,12 +61,15 @@ function TrackerRow({ app, save }: { app: Application; save: (app: Application) 
 }
 
 export function TrackerTab() {
-  const { apps, save } = useApplications();
+  const { apps, error, save } = useApplications();
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter>('All');
+  const [chosen, setFilter] = useState<Filter>('All');
   const [shown, setShown] = useState(PAGE);
 
-  const filters: Filter[] = ['All', ...ACTIVE_STATUSES, 'Closed'];
+  const filters: Filter[] = ['All', ...ACTIVE_STATUSES, 'Closed'].filter(
+    (name) => name !== 'Saved' || countFor(apps, 'Saved') > 0,
+  ) as Filter[];
+  const filter = filters.includes(chosen) ? chosen : 'All';
   const visible = filterApplications(apps, query, filter);
 
   return (
@@ -82,7 +88,6 @@ export function TrackerTab() {
       <div className="row tracker-filters">
         {filters.map((name) => {
           const count = name === 'All' ? apps.length : countFor(apps, name);
-          if (name === 'Saved' && count === 0) return null;
           return (
             <button
               key={name}
@@ -99,6 +104,7 @@ export function TrackerTab() {
           );
         })}
       </div>
+      {error && <p className="status bad">{error}</p>}
       <ul className="list tracker-list">
         {visible.slice(0, shown).map((app) => (
           <TrackerRow key={app.id} app={app} save={save} />
