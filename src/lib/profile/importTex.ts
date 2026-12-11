@@ -1,5 +1,6 @@
 import { chatJson, type ChatMessage } from '../llm/client';
 import type { EducationEntry, Profile, Settings, WorkEntry } from '../types';
+import { isYearMonth } from './dates';
 
 const SYSTEM_PROMPT = `You extract profile data from a LaTeX resume. Reply with one JSON object and nothing else.
 
@@ -33,9 +34,15 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+// A date that is not YYYY-MM becomes an empty string
+function yearMonth(value: unknown): string {
+  const date = text(value);
+  return isYearMonth(date) ? date : '';
+}
+
 function endDate(value: unknown): string | null {
   const end = text(value);
-  return end === '' || /^present$/i.test(end) ? null : end;
+  return end === '' || /^present$/i.test(end) ? null : yearMonth(end);
 }
 
 function toWork(value: unknown): WorkEntry | null {
@@ -44,7 +51,7 @@ function toWork(value: unknown): WorkEntry | null {
     company: text(value.company),
     title: text(value.title),
     location: text(value.location),
-    start: text(value.start),
+    start: yearMonth(value.start),
     end: endDate(value.end),
     description: text(value.description),
   };
@@ -56,7 +63,7 @@ function toEducation(value: unknown): EducationEntry | null {
     school: text(value.school),
     degree: text(value.degree),
     field: text(value.field),
-    start: text(value.start),
+    start: yearMonth(value.start),
     end: endDate(value.end),
     gpa: text(value.gpa),
   };

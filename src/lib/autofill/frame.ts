@@ -5,6 +5,7 @@ import { probeFields } from './probe';
 import { matchRule } from './rules';
 import { mergeScan, scanFields, type ScanOptions, type ScanResult } from './scan';
 import { isWorkday } from './workday/detect';
+import { fillRows, ROW_SECTIONS } from './workday/rows';
 import { fillWidget, ownerOnlyReason, scanExtra, workdayLabel } from './workday/widgets';
 
 export interface PrepareInput {
@@ -73,14 +74,26 @@ async function tickTerms(field: ScannedField, report: FrameReport): Promise<bool
   return true;
 }
 
+// The scan without fields inside the Workday row sections or on elements the row module owns
+function withoutRows(scanned: ScanResult, owned: Set<Element>): ScanResult {
+  const fields = scanned.fields.filter((field) => {
+    const els = scanned.elements.get(field.id) ?? [];
+    return !els.some((el) => owned.has(el) || el.closest(ROW_SECTIONS));
+  });
+  return { fields, elements: new Map(fields.map((field) => [field.id, scanned.elements.get(field.id) ?? []])) };
+}
+
 export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> {
   workday = isWorkday(document);
+  const rows = workday ? await fillRows(document, input.profile) : null;
   const generic = scanFields(document, input.scanOptions);
   const extra = workday ? scanExtra(document) : null;
-  const scanned = extra ? mergeScan(generic, extra, workdayLabel) : generic;
+  const merged = extra ? mergeScan(generic, extra, workdayLabel) : generic;
+  const scanned = rows ? withoutRows(merged, rows.owned) : merged;
   const probed = await probeFields(scanned.fields, scanned.elements, extra?.owned ?? new Set());
-  scan = { fields: probed.fields, elements: scanned.elements };
-  const report = emptyReport();
+  // The registry holds the row fields too, so frame:show reaches them
+  scan = { fields: probed.fields, elements: new Map([...scanned.elements, ...(rows?.elements ?? [])]) };
+  const report = rows?.report ?? emptyReport();
   const pending: ScannedField[] = [];
   let resumeFile: Promise<File | undefined> | null = null;
 

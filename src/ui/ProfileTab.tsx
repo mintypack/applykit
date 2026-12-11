@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { send } from '@/lib/messaging';
+import { isYearMonth } from '@/lib/profile/dates';
 import { getProfile, saveProfile } from '@/lib/storage/profile';
 import type { EducationEntry, Profile, WorkEntry } from '@/lib/types';
 import { ResumesSection } from './ResumesSection';
@@ -18,6 +19,36 @@ function TextField({ label, value, onChange, onBlur, type = 'text' }: TextFieldP
       <span>{label}</span>
       <input type={type} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
     </label>
+  );
+}
+
+const DATE_HINT = 'Use YYYY-MM, like 2024-06';
+
+// Passes on only an empty or YYYY-MM date; other text stays in the box with a hint and is never saved
+function DateField({ label, value, onChange, onBlur }: Omit<TextFieldProps, 'type'>) {
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        type="text"
+        placeholder="YYYY-MM"
+        value={draft ?? value}
+        onChange={(e) => {
+          const text = e.target.value.trim();
+          if (text === '' || isYearMonth(text)) {
+            setDraft(null);
+            onChange(text);
+          } else {
+            setDraft(e.target.value);
+          }
+        }}
+        onBlur={onBlur}
+      />
+      {draft !== null && <small>{DATE_HINT}</small>}
+    </div>
   );
 }
 
@@ -190,6 +221,9 @@ export function ProfileTab() {
       onBlur={save}
     />
   );
+  const dateField = (label: string, read: (p: Profile) => string, write: (p: Profile, value: string) => void) => (
+    <DateField label={label} value={read(profile)} onChange={(value) => edit((draft) => write(draft, value))} onBlur={save} />
+  );
 
   return (
     <div className="stack">
@@ -301,8 +335,8 @@ export function ProfileTab() {
             {field('Title', (p) => p.work[index]?.title ?? '', (p, v) => update(p.work, index, 'title', v))}
             {field('Location', (p) => p.work[index]?.location ?? '', (p, v) => update(p.work, index, 'location', v))}
             <div className="grid2">
-              {field('Start', (p) => p.work[index]?.start ?? '', (p, v) => update(p.work, index, 'start', v), 'month')}
-              {field('End (empty is Present)', (p) => p.work[index]?.end ?? '', (p, v) => (p.work[index]!.end = v || null), 'month')}
+              {dateField('Start', (p) => p.work[index]?.start ?? '', (p, v) => update(p.work, index, 'start', v))}
+              {dateField('End (empty is Present)', (p) => p.work[index]?.end ?? '', (p, v) => (p.work[index]!.end = v || null))}
             </div>
             <label className="field">
               <span>Description</span>
@@ -339,8 +373,8 @@ export function ProfileTab() {
             {field('Degree', (p) => p.education[index]?.degree ?? '', (p, v) => update(p.education, index, 'degree', v))}
             {field('Field of study', (p) => p.education[index]?.field ?? '', (p, v) => update(p.education, index, 'field', v))}
             <div className="grid2">
-              {field('Start', (p) => p.education[index]?.start ?? '', (p, v) => update(p.education, index, 'start', v), 'month')}
-              {field('End (empty is Present)', (p) => p.education[index]?.end ?? '', (p, v) => (p.education[index]!.end = v || null), 'month')}
+              {dateField('Start', (p) => p.education[index]?.start ?? '', (p, v) => update(p.education, index, 'start', v))}
+              {dateField('End (empty is Present)', (p) => p.education[index]?.end ?? '', (p, v) => (p.education[index]!.end = v || null))}
             </div>
             {field('GPA', (p) => p.education[index]?.gpa ?? '', (p, v) => update(p.education, index, 'gpa', v))}
             <div className="row">

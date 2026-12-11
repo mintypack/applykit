@@ -38,6 +38,16 @@ describe('importProfileFromTex', () => {
     expect('foo' in result).toBe(false);
   });
 
+  it('import empties a bad date', async () => {
+    vi.mocked(chatJson).mockResolvedValue({
+      work: [{ company: 'Acme', title: 'Dev', start: 'Jan 2020', end: '2021' }],
+      education: [{ school: 'State U', start: '2016-13', end: 'Present' }],
+    });
+    const result = await importProfileFromTex(DEFAULT_SETTINGS, 'tex');
+    expect(result.work?.[0]).toMatchObject({ start: '', end: '' });
+    expect(result.education?.[0]).toMatchObject({ start: '', end: null });
+  });
+
   it('rejects non-object output', async () => {
     vi.mocked(chatJson).mockResolvedValue(['nope']);
     await expect(importProfileFromTex(DEFAULT_SETTINGS, 'tex')).rejects.toThrow();

@@ -86,3 +86,25 @@ describe('ProfileTab sponsorship', () => {
     await waitFor(async () => expect((await getProfile()).workAuth.sponsorship).toBe('future'));
   });
 });
+
+describe('ProfileTab dates', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(cleanup);
+
+  it('rejects a date that is not YYYY-MM', async () => {
+    await saveProfile({ ...EMPTY_PROFILE, work: [work] });
+    render(<ProfileTab />);
+    const [start] = (await screen.findAllByLabelText('Start')) as HTMLInputElement[];
+    if (!start) throw new Error('no Start field');
+    fireEvent.change(start, { target: { value: '01/2020' } });
+    fireEvent.blur(start);
+    expect(screen.getByText('Use YYYY-MM, like 2024-06')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await getProfile()).work[0]?.start).toBe('2020-01');
+
+    fireEvent.change(start, { target: { value: '2021-06' } });
+    fireEvent.blur(start);
+    expect(screen.queryByText('Use YYYY-MM, like 2024-06')).toBeNull();
+    await waitFor(async () => expect((await getProfile()).work[0]?.start).toBe('2021-06'));
+  });
+});

@@ -8,7 +8,7 @@ export const PICKER_ROW_IDS = ['menuItem'];
 
 const FORM_FIELD = '[data-automation-id^="formField-"]';
 const PICKER = '[data-automation-id="multiSelectContainer"], [data-uxi-widget-type="multiselect"]';
-const PILL = '[data-automation-id="selectedItemList"] [data-automation-id="menuItem"] [id^="pill-"]';
+export const PILL = '[data-automation-id="selectedItemList"] [data-automation-id="menuItem"] [id^="pill-"]';
 const LEAF = '[data-automation-id="promptLeafNode"]';
 const DATE_GROUP = '[data-automation-id="dateInputWrapper"]';
 const MONTH_PART = 'dateSectionMonth-input';
@@ -105,7 +105,7 @@ export function ownerOnlyReason(scanned: ScannedField, els: Element[]): string |
   return scanned.kind !== 'monthYear' && els[0]?.closest(DATE_GROUP) ? DATE_YOURSELF : null;
 }
 
-async function waitFor<T>(find: () => T | null, ms: number): Promise<T | null> {
+export async function waitFor<T>(find: () => T | null, ms: number): Promise<T | null> {
   const deadline = Date.now() + ms;
   for (;;) {
     const found = find();
