@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { listApplications, saveApplications } from '../../../src/lib/storage/applications';
+import { listApplications, notifyApplicationsChanged, saveApplications } from '../../../src/lib/storage/applications';
 import { newApplication } from '../../../src/lib/tracker/status';
 import type { Application, Status } from '../../../src/lib/types';
 import { FullPage } from '../../../src/ui/full/FullPage';
@@ -110,5 +110,22 @@ describe('FullPage', () => {
       expect(screen.queryByRole('complementary')).toBeNull();
       expect(screen.queryByText('Engineer')).toBeNull();
     });
+  });
+
+  it('a restore reloads the full page', async () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    try {
+      render(<FullPage />);
+      notifyApplicationsChanged('changed');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(reload).not.toHaveBeenCalled();
+      notifyApplicationsChanged('restored');
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

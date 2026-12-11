@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { Settings } from '../types';
 
-const KEY = 'settings';
+export const SETTINGS_KEY = 'settings';
 
 export const DEFAULT_SETTINGS: Settings = {
   baseUrl: 'https://openrouter.ai/api/v1',
@@ -16,7 +16,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export async function getSettings(): Promise<Settings> {
-  const stored = (await browser.storage.local.get(KEY))[KEY] as Partial<Settings> | undefined;
+  const stored = (await browser.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] as Partial<Settings> | undefined;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
@@ -26,5 +26,5 @@ export async function getSettings(): Promise<Settings> {
 }
 
 export async function saveSettings(s: Settings): Promise<void> {
-  await browser.storage.local.set({ [KEY]: s });
+  await browser.storage.local.set({ [SETTINGS_KEY]: s });
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { draftRequestKey } from '@/lib/draftRequest';
+import { onApplicationsChanged } from '@/lib/storage/applications';
 import { ApplyTab } from '@/ui/ApplyTab';
 import { ProfileTab } from '@/ui/ProfileTab';
 import { SettingsTab } from '@/ui/SettingsTab';
@@ -18,6 +19,15 @@ type TabId = (typeof TABS)[number]['id'];
 export function App() {
   const [active, setActive] = useState<TabId>('apply');
   const current = TABS.find((tab) => tab.id === active) ?? TABS[0];
+
+  // A restore replaced every store, so the panel loads again from scratch
+  useEffect(
+    () =>
+      onApplicationsChanged((kind) => {
+        if (kind === 'restored') location.reload();
+      }),
+    [],
+  );
 
   // A Draft button pressed on the active tab brings the Apply tab forward, where its card takes the request
   useEffect(() => {

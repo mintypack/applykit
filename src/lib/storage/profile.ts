@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { Profile, WorkEntry } from '../types';
 
-const KEY = 'profile';
+export const PROFILE_KEY = 'profile';
 
 export const EMPTY_PROFILE: Profile = {
   firstName: '',
@@ -20,7 +20,7 @@ export const EMPTY_PROFILE: Profile = {
 };
 
 export async function getProfile(): Promise<Profile> {
-  const stored = (await browser.storage.local.get(KEY))[KEY] as Partial<Profile> | undefined;
+  const stored = (await browser.storage.local.get(PROFILE_KEY))[PROFILE_KEY] as Partial<Profile> | undefined;
   const base = structuredClone(EMPTY_PROFILE);
   return {
     ...base,
@@ -36,7 +36,7 @@ export async function getProfile(): Promise<Profile> {
 }
 
 export async function saveProfile(p: Profile): Promise<void> {
-  await browser.storage.local.set({ [KEY]: p });
+  await browser.storage.local.set({ [PROFILE_KEY]: p });
 }
 
 // Walk a dot path (array indexes allowed) through the profile

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Application, Status } from '@/lib/types';
-import { deleteApplication, saveApplications } from '@/lib/storage/applications';
+import { deleteApplication, onApplicationsChanged, saveApplications } from '@/lib/storage/applications';
 import { setStatus } from '@/lib/tracker/status';
 import { filterApplications, useApplications } from '@/lib/tracker/useApplications';
 import { CsvActions } from '../CsvActions';
@@ -33,6 +33,15 @@ export function FullPage() {
   const [view, setView] = useState<View>('Board');
   const [openId, setOpenId] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
+
+  // A restore replaced every store, so the page loads again from scratch
+  useEffect(
+    () =>
+      onApplicationsChanged((kind) => {
+        if (kind === 'restored') location.reload();
+      }),
+    [],
+  );
 
   const visible = filterApplications(apps, query, 'All');
   const opened = apps.find((app) => app.id === openId) ?? null;

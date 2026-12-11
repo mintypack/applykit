@@ -1,5 +1,6 @@
 import { openDB } from 'idb';
 import type { IDBPDatabase } from 'idb';
+import type { Application, Resume, ResumePdf } from '../types';
 
 export const DB_NAME = 'applykit';
 export const DB_VERSION = 2;
@@ -43,4 +44,23 @@ export async function withDb<T>(run: (db: IDBPDatabase) => Promise<T>): Promise<
   } finally {
     db.close();
   }
+}
+
+// Clears the resume, PDF and application stores and writes the given records in one transaction
+export async function replaceStores(input: { resumes: Resume[]; pdfs: [string, ResumePdf][]; applications: Application[] }): Promise<void> {
+  await withDb(async (db) => {
+    const tx = db.transaction([STORES.resumes, STORES.pdfs, STORES.applications], 'readwrite');
+    const resumes = tx.objectStore(STORES.resumes);
+    const pdfs = tx.objectStore(STORES.pdfs);
+    const applications = tx.objectStore(STORES.applications);
+    await Promise.all([
+      resumes.clear(),
+      pdfs.clear(),
+      applications.clear(),
+      ...input.resumes.map((resume) => resumes.put(resume)),
+      ...input.pdfs.map(([id, pdf]) => pdfs.put(pdf, id)),
+      ...input.applications.map((app) => applications.put(app)),
+      tx.done,
+    ]);
+  });
 }

@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { browser } from 'wxt/browser';
 import { send } from '@/lib/messaging';
+import { DataSection } from './DataSection';
 import { MemorySection } from './MemorySection';
-import { getSettings, saveSettings } from '@/lib/storage/settings';
+import { getSettings, saveSettings, SETTINGS_KEY } from '@/lib/storage/settings';
 import type { Effort, Settings, TaskGroup, TestResult } from '@/lib/types';
 
 const EFFORTS: Effort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -22,20 +24,33 @@ export function SettingsTab() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<TestResult | null>(null);
+  const written = useRef<string | null>(null);
 
+  // Settings written elsewhere, such as by a restore, replace the ones on screen; this tab's own writes are skipped
   useEffect(() => {
     void getSettings().then(setSettings);
+    const onChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      const change = changes[SETTINGS_KEY];
+      if (area !== 'local' || !change || JSON.stringify(change.newValue) === written.current) return;
+      void getSettings().then(setSettings);
+    };
+    browser.storage.onChanged.addListener(onChanged);
+    return () => browser.storage.onChanged.removeListener(onChanged);
   }, []);
 
   if (!settings) return null;
 
-  const save = () => void saveSettings(settings);
+  const write = (next: Settings) => {
+    written.current = JSON.stringify(next);
+    return saveSettings(next);
+  };
+  const save = () => void write(settings);
 
   const test = async () => {
     setTesting(true);
     setResult(null);
     try {
-      await saveSettings(settings);
+      await write(settings);
       setResult(await send('llm:test', {}));
     } catch (error) {
       setResult({ ok: false, message: error instanceof Error ? error.message : String(error) });
@@ -133,6 +148,8 @@ export function SettingsTab() {
       </section>
 
       <MemorySection />
+
+      <DataSection />
     </div>
   );
 }

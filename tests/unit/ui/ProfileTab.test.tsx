@@ -141,3 +141,23 @@ describe('ProfileTab carryover', () => {
     expect(await screen.findByDisplayValue('Everything I have built')).toBeTruthy();
   });
 });
+
+describe('ProfileTab restore', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(cleanup);
+
+  it('a restore replaces the profile on screen', async () => {
+    await saveProfile({ ...EMPTY_PROFILE, email: 'old@x.co', skills: ['Go'] });
+    render(<ProfileTab />);
+    const email = (await screen.findByDisplayValue('old@x.co')) as HTMLInputElement;
+    await fakeBrowser.storage.local.set({ profile: { ...EMPTY_PROFILE, email: 'restored@x.co', skills: ['Rust', 'SQL'] } });
+    await waitFor(() => expect(email.value).toBe('restored@x.co'));
+    expect(screen.getByDisplayValue('Rust, SQL')).toBeTruthy();
+    fireEvent.focus(email);
+    fireEvent.blur(email);
+    fireEvent.blur(screen.getByLabelText('Skills, comma separated'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await getProfile()).email).toBe('restored@x.co');
+    expect((await getProfile()).skills).toEqual(['Rust', 'SQL']);
+  });
+});

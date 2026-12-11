@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { browser } from 'wxt/browser';
 import { send } from '@/lib/messaging';
 import { isYearMonth } from '@/lib/profile/dates';
-import { getProfile, saveProfile } from '@/lib/storage/profile';
+import { getProfile, PROFILE_KEY, saveProfile } from '@/lib/storage/profile';
 import type { EducationEntry, Profile, WorkEntry } from '@/lib/types';
 
 interface TextFieldProps {
@@ -157,23 +158,37 @@ export function ProfileForm() {
   const [importError, setImportError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const latest = useRef<Profile | null>(null);
+  const written = useRef<string | null>(null);
 
+  // A profile written elsewhere, such as by a restore, replaces the one on screen; this form's own writes are skipped
   useEffect(() => {
-    void getProfile().then((loaded) => {
-      setProfile(loaded);
-      setSkillsText(loaded.skills.join(', '));
-    });
+    const load = () =>
+      void getProfile().then((loaded) => {
+        setProfile(loaded);
+        setSkillsText(loaded.skills.join(', '));
+      });
+    load();
+    const onChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      const change = changes[PROFILE_KEY];
+      if (area === 'local' && change && JSON.stringify(change.newValue) !== written.current) load();
+    };
+    browser.storage.onChanged.addListener(onChanged);
+    return () => browser.storage.onChanged.removeListener(onChanged);
   }, []);
 
   if (!profile) return null;
   // Read after awaits, when the closed-over profile may be stale
   latest.current = profile;
 
-  const commit = (next: Profile) => {
-    setProfile(next);
+  const write = (next: Profile) => {
+    written.current = JSON.stringify(next);
     void saveProfile(next);
   };
-  const save = () => void saveProfile(profile);
+  const commit = (next: Profile) => {
+    setProfile(next);
+    write(next);
+  };
+  const save = () => write(profile);
   const edit = (change: (draft: Profile) => void) => {
     const next = structuredClone(profile);
     change(next);

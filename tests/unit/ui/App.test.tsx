@@ -5,6 +5,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { App } from '../../../src/entrypoints/sidepanel/App';
 import * as messaging from '../../../src/lib/messaging';
+import { notifyApplicationsChanged } from '../../../src/lib/storage/applications';
 import type { AutofillReport } from '../../../src/lib/types';
 
 const TAB_ID = 5;
@@ -88,5 +89,21 @@ describe('App', () => {
     ]);
     await fakeBrowser.tabs.onActivated.trigger({ tabId: OTHER, windowId: 1 });
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Apply' }).getAttribute('aria-selected')).toBe('true'));
+  });
+
+  it('a restore reloads the panel', async () => {
+    vi.spyOn(messaging, 'send').mockResolvedValue(null);
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    try {
+      render(<App />);
+      notifyApplicationsChanged('changed');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(reload).not.toHaveBeenCalled();
+      notifyApplicationsChanged('restored');
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

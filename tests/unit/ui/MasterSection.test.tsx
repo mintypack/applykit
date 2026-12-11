@@ -102,6 +102,19 @@ describe('MasterSection', () => {
     await vi.waitFor(async () => expect((await getMaster()).text).toBe('late edit'));
   });
 
+  it('a restore replaces the master on screen', async () => {
+    await saveMaster('old master');
+    const { unmount } = render(<MasterSection />);
+    const box = (await screen.findByDisplayValue('old master')) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'old master, edited' } });
+    await fakeBrowser.storage.local.set({ master: { text: 'restored master', updatedAt: 9 } });
+    await vi.waitFor(() => expect(box.value).toBe('restored master'));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    unmount();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await getMaster()).toEqual({ text: 'restored master', updatedAt: 9 });
+  });
+
   it('shows a failure when saving fails', async () => {
     render(<MasterSection />);
     const box = await screen.findByLabelText('Master');

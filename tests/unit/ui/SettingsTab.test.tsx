@@ -79,6 +79,19 @@ describe('SettingsTab', () => {
     expect(await screen.findByText('Learned in background')).toBeTruthy();
   });
 
+  it('a restore replaces the settings on screen, and a blur afterwards keeps them', async () => {
+    await fakeBrowser.storage.local.set({ settings: { model: 'old-model' } });
+    render(<SettingsTab />);
+    const model = (await screen.findByLabelText('Model')) as HTMLInputElement;
+    expect(model.value).toBe('old-model');
+    await fakeBrowser.storage.local.set({ settings: { ...(await getSettings()), model: 'new-model' } });
+    await waitFor(() => expect(model.value).toBe('new-model'));
+    fireEvent.focus(model);
+    fireEvent.blur(model);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await getSettings()).model).toBe('new-model');
+  });
+
   it('masks the API key', async () => {
     render(<SettingsTab />);
     const input = (await screen.findByLabelText('API key')) as HTMLInputElement;

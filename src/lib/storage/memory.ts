@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { Memory, MemoryNote, RememberedEntry, SavedAnswer } from '../types';
 
-const MEMORY_KEY = 'memory';
+export const MEMORY_KEY = 'memory';
 export const REMEMBERED_KEY = 'remembered';
 export const MAX_NOTES = 300;
 export const MAX_ANSWERS = 300;

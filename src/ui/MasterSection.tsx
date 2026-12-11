@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { browser } from 'wxt/browser';
 import { detex } from '@/lib/profile/detex';
-import { DRAFT_LIMIT, getMaster, saveMaster } from '@/lib/storage/master';
+import { DRAFT_LIMIT, getMaster, MASTER_KEY, saveMaster } from '@/lib/storage/master';
 import { getDefaultResume } from '@/lib/storage/resumes';
 
 const SAVE_DELAY_MS = 800;
@@ -13,14 +14,27 @@ export function MasterSection() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unsaved = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const written = useRef<string | null>(null);
 
   useEffect(() => {
     void getMaster().then((master) => {
       setText(master.text);
       setLoaded(true);
     });
+    // A master written elsewhere, such as by a restore, replaces the text and drops a pending edit; this view's own writes are skipped
+    const onChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      const change = changes[MASTER_KEY];
+      if (area !== 'local' || !change) return;
+      if ((change.newValue as { text?: unknown } | undefined)?.text === written.current) return;
+      if (timer.current) clearTimeout(timer.current);
+      unsaved.current = null;
+      setSaved(false);
+      void getMaster().then((master) => setText(master.text));
+    };
+    browser.storage.onChanged.addListener(onChanged);
     // Write a pending edit when the panel closes before the timer fires
     return () => {
+      browser.storage.onChanged.removeListener(onChanged);
       if (timer.current) clearTimeout(timer.current);
       if (unsaved.current !== null) void saveMaster(unsaved.current);
     };
@@ -28,6 +42,7 @@ export function MasterSection() {
 
   const persist = async (value: string) => {
     unsaved.current = null;
+    written.current = value;
     try {
       await saveMaster(value);
       setFailure('');
