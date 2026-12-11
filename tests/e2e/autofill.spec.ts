@@ -199,10 +199,14 @@ test('custom form fills what is visible and leaves traps and unknowns alone', as
   // Filled by the page itself, so it stays as it was
   await expect(page.locator('#city')).toHaveValue('Austin');
 
-  // Hidden, transparent, aria-hidden, off-screen and zero-size inputs stay empty
-  for (const selector of ['#fax', '#nick', '#middle', '#site-offscreen', '#site-tiny']) {
+  // Hidden, transparent, aria-hidden, off-screen, zero-size, collapsed, 1px and clipped inputs stay empty
+  for (const selector of ['#fax', '#nick', '#middle', '#site-offscreen', '#site-tiny', '#site-collapsed', '#site-pixel', '#site-clipped']) {
     await expect(page.locator(selector), selector).toHaveValue('');
   }
+
+  // Radios with transparent inputs behind visible labels reach the model and are filled
+  expect(llm.requests[0]?.labels).toContain('Will you need visa sponsorship?');
+  await expect(page.locator('#sponsor-no')).toBeChecked();
 
   expect(report.questions.map((q) => q.label)).toContain('Describe a project you are proud of');
   expect(report.toCheck.map((c) => c.label).join('\n')).toContain('privacy policy');

@@ -31,6 +31,14 @@
       <label><input type="radio" name="authorized" value="no" /> No</label>
     </fieldset>
 
+    <fieldset class="row">
+      <legend>Will you need visa sponsorship?</legend>
+      <input id="sponsor-yes" type="radio" name="sponsor" value="yes" style="position: absolute; opacity: 0" />
+      <label for="sponsor-yes">Yes</label>
+      <input id="sponsor-no" type="radio" name="sponsor" value="no" style="position: absolute; opacity: 0" />
+      <label for="sponsor-no">No</label>
+    </fieldset>
+
     <div class="row">
       <span id="country-label">Country of residence</span>
       <div id="country" role="combobox" aria-labelledby="country-label" aria-expanded="false" aria-controls="country-list" aria-haspopup="listbox" tabindex="0">Choose a country</div>
@@ -84,6 +92,21 @@
     <div class="row">
       <label for="site-tiny">Website</label>
       <input id="site-tiny" name="url" type="text" style="width: 0; height: 0; padding: 0; border: 0" />
+    </div>
+
+    <div class="row" style="height: 0; overflow: hidden">
+      <label for="site-collapsed">Website</label>
+      <input id="site-collapsed" name="homepage" type="text" />
+    </div>
+
+    <div class="row">
+      <label for="site-pixel">Website</label>
+      <input id="site-pixel" name="web" type="text" style="position: absolute; width: 1px; height: 1px; padding: 0; border: 0" />
+    </div>
+
+    <div class="row">
+      <label for="site-clipped">Website</label>
+      <input id="site-clipped" name="homepage_url" type="text" style="position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip: rect(1px, 1px, 1px, 1px)" />
     </div>
 
     <div class="row">

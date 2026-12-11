@@ -45,14 +45,17 @@ function parentAcrossShadow(el: Element): Element | null {
   return root instanceof ShadowRoot ? root.host : null;
 }
 
+// A clip rect with all four edges equal leaves nothing visible, for example rect(0, 0, 0, 0) or rect(1px, 1px, 1px, 1px)
+function isEmptyClip(clip: string): boolean {
+  const edges = /^rect\(([^)]*)\)/.exec(clip)?.[1]?.split(/[\s,]+/).filter(Boolean);
+  return !!edges && edges.length === 4 && edges.every((edge) => parseFloat(edge) === parseFloat(edges[0] ?? ''));
+}
+
 function hiddenByStyle(el: Element): boolean {
   for (let node: Element | null = el; node; node = parentAcrossShadow(node)) {
     const style = getComputedStyle(node);
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return true;
-    if (node === el) {
-      if (/^rect\(\s*0/.test(style.clip)) return true;
-      if (/^inset\(\s*50%/.test(style.clipPath)) return true;
-    }
+    if (isEmptyClip(style.clip) || /^inset\(\s*50%/.test(style.clipPath)) return true;
     if (node.getAttribute('aria-hidden') === 'true') return true;
   }
   return false;
@@ -60,26 +63,38 @@ function hiddenByStyle(el: Element): boolean {
 
 function hiddenByGeometry(el: Element): boolean {
   const rect = el.getBoundingClientRect();
-  if (rect.width === 0 || rect.height === 0) return true;
+  if (rect.width <= 1 || rect.height <= 1) return true;
   const doc = el.ownerDocument.documentElement;
   const left = rect.left + window.scrollX;
   const top = rect.top + window.scrollY;
-  return rect.right + window.scrollX <= 0 || rect.bottom + window.scrollY <= 0 || left >= doc.scrollWidth || top >= doc.scrollHeight;
+  if (rect.right + window.scrollX <= 0 || rect.bottom + window.scrollY <= 0 || left >= doc.scrollWidth || top >= doc.scrollHeight) {
+    return true;
+  }
+  // An ancestor that clips its overflow and has no width or height shows none of its content
+  for (let node = parentAcrossShadow(el); node; node = parentAcrossShadow(node)) {
+    const style = getComputedStyle(node);
+    if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+    const box = node.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0) return true;
+  }
+  return false;
 }
 
-// Search box of a popup widget (for example a country picker) that is opened by another control
-function isPopupFilterInput(el: Element): boolean {
-  if (!(el instanceof HTMLInputElement) || (el.type !== 'search' && el.getAttribute('role') !== 'combobox')) return false;
-  const popup = el.closest('[role="dialog"]');
-  if (!popup?.id) return false;
+// The label a custom-styled radio or checkbox shows in place of its hidden input, else the element itself
+function visibilityTarget(el: Element): Element {
+  if (!(el instanceof HTMLInputElement) || (el.type !== 'radio' && el.type !== 'checkbox')) return el;
   const tree = el.getRootNode() as Document | ShadowRoot;
-  return tree.querySelector(`[aria-controls="${popup.id.replace(/["\\]/g, '\\$&')}"]`) !== null;
+  const forLabel = el.id
+    ? Array.from(tree.querySelectorAll('label')).find((label) => label.getAttribute('for') === el.id)
+    : undefined;
+  return forLabel ?? el.closest('label') ?? el;
 }
 
 function isHidden(el: Element, checkGeometry: boolean): boolean {
   if (el instanceof HTMLInputElement && el.type === 'file') return false;
-  if (hiddenByStyle(el)) return true;
-  return checkGeometry && hiddenByGeometry(el);
+  const target = visibilityTarget(el);
+  if (hiddenByStyle(target)) return true;
+  return checkGeometry && hiddenByGeometry(target);
 }
 
 function kindOf(el: Element): FieldKind | null {
@@ -204,7 +219,7 @@ export function scanFields(root: Document, opts: ScanOptions = {}): ScanResult {
 
   for (const el of collectCandidates(root, shadowRootOf)) {
     const kind = kindOf(el);
-    if (!kind || isPopupFilterInput(el) || isHidden(el, checkGeometry)) continue;
+    if (!kind || isHidden(el, checkGeometry)) continue;
     const input = kind === 'radio' || kind === 'checkbox' ? (el as HTMLInputElement) : null;
     const groups = input?.name ? getOrCreate(grouped, input.form ?? input.getRootNode()) : null;
     const key = input ? `${kind}:${input.name}` : '';

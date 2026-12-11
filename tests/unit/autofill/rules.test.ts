@@ -49,6 +49,8 @@ const EXPECTED: Record<string, string[][]> = {
     ['LinkedIn profile URL', 'links.linkedin'],
     ['Website', 'links.portfolio'],
     ['Website', 'links.portfolio'],
+    ['Website', 'links.portfolio'],
+    ['Website', 'links.portfolio'],
     ['Resume/CV', 'resume'],
   ],
   greenhouse: [

@@ -9,7 +9,7 @@ interface PromptField {
 
 export interface FakeLlm {
   baseUrl: string;
-  requests: { fieldIds: string[] }[];
+  requests: { fieldIds: string[]; labels: string[] }[];
   stop(): Promise<void>;
 }
 
@@ -17,6 +17,7 @@ function action(field: PromptField): Record<string, string> {
   const label = field.label.toLowerCase();
   if (label.includes('city')) return { id: field.id, action: 'fill', path: 'address.city' };
   if (label.includes('referral')) return { id: field.id, action: 'fill', path: 'links.portfolio' };
+  if (label.includes('sponsorship')) return { id: field.id, action: 'fill', path: 'workAuth.needsSponsorship' };
   if (field.kind === 'textarea') return { id: field.id, action: 'question' };
   return { id: field.id, action: 'skip', reason: 'No profile data' };
 }
@@ -45,7 +46,7 @@ export async function startFakeLlm(): Promise<FakeLlm> {
         return;
       }
       const fields = fieldsFromPrompt(Buffer.concat(chunks).toString('utf8'));
-      requests.push({ fieldIds: fields.map((f) => f.id) });
+      requests.push({ fieldIds: fields.map((f) => f.id), labels: fields.map((f) => f.label) });
       const content = JSON.stringify({ fields: fields.map(action) });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] }));

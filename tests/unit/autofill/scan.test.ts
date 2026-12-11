@@ -35,10 +35,13 @@ describe('scanFields on custom.html', () => {
       'Mobile phone',
       'City',
       'Are you legally authorized to work in the US?',
+      'Will you need visa sponsorship?',
       'Country of residence',
       'How did you hear about us?',
       'LinkedIn profile URL',
       'Describe a project you are proud of',
+      'Website',
+      'Website',
       'Website',
       'Website',
       'Resume/CV',
@@ -53,7 +56,10 @@ describe('scanFields on custom.html', () => {
     expect(radio?.options).toEqual(['Yes', 'No']);
     expect(radio?.required).toBe(false);
     expect(elements.get(radio?.id ?? '')).toHaveLength(2);
-    expect(fields.filter((field) => field.kind === 'radio')).toHaveLength(1);
+    expect(fields.filter((field) => field.kind === 'radio').map((field) => field.label)).toEqual([
+      'Are you legally authorized to work in the US?',
+      'Will you need visa sponsorship?',
+    ]);
   });
 
   it('detects the styled combobox and reads its listbox options', () => {
@@ -79,6 +85,51 @@ describe('scanFields on custom.html', () => {
     expect(labels).not.toContain('Fax');
     expect(labels).not.toContain('Nickname');
     expect(labels).not.toContain('Middle name');
+  });
+
+  it('scans a radio group whose inputs are transparent behind visible labels', () => {
+    document.querySelector('form')?.insertAdjacentHTML(
+      'beforeend',
+      `<fieldset><legend>Need sponsorship?</legend>
+        <input id="sp-y" type="radio" name="needs" value="y" style="opacity: 0" /><label for="sp-y">Yes</label>
+        <label><input type="radio" name="needs" value="n" style="opacity: 0" /> No</label>
+      </fieldset>`,
+    );
+    const group = scanFields(document, { checkGeometry: false }).fields.find((field) => field.label === 'Need sponsorship?');
+    expect(group).toMatchObject({ kind: 'radio', options: ['Yes', 'No'] });
+  });
+
+  it('skips a transparent checkbox with no label or a hidden label', () => {
+    document.querySelector('form')?.insertAdjacentHTML(
+      'beforeend',
+      `<div>Trap one</div><input type="checkbox" name="trap1" style="opacity: 0" />
+       <label for="trap2" style="display: none">Trap two</label><input id="trap2" type="checkbox" name="trap2" style="opacity: 0" />`,
+    );
+    const names = scanFields(document, { checkGeometry: false }).fields.map((field) => field.label);
+    expect(names).not.toContain('Trap one');
+    expect(names).not.toContain('Trap two');
+  });
+
+  it('skips inputs inside a clipped ancestor', () => {
+    document.querySelector('form')?.insertAdjacentHTML(
+      'beforeend',
+      `<div style="position: absolute; clip: rect(0px, 0px, 0px, 0px)"><label for="w1">Clipped site</label><input id="w1" /></div>
+       <div style="clip-path: inset(50%)"><label for="w2">Inset site</label><input id="w2" /></div>`,
+    );
+    const labels = labelsOf({ checkGeometry: false });
+    expect(labels).not.toContain('Clipped site');
+    expect(labels).not.toContain('Inset site');
+  });
+
+  it('skips an input clipped to an equal 1px rect and keeps one clipped to a visible rect', () => {
+    document.querySelector('form')?.insertAdjacentHTML(
+      'beforeend',
+      `<label for="c1">One pixel</label><input id="c1" style="position: absolute; clip: rect(1px, 1px, 1px, 1px)" />
+       <label for="c2">Partly clipped</label><input id="c2" style="position: absolute; clip: rect(0px, 100px, 100px, 0px)" />`,
+    );
+    const labels = labelsOf({ checkGeometry: false });
+    expect(labels).not.toContain('One pixel');
+    expect(labels).toContain('Partly clipped');
   });
 
   it('keeps the hidden file input', () => {
