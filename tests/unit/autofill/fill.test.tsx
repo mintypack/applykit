@@ -133,6 +133,14 @@ describe('fillElement', () => {
     expect(picked).toHaveBeenCalledOnce();
   });
 
+  it('clears the typed filter text when an input combobox finds no option', async () => {
+    document.body.innerHTML = '<input id="cb" role="combobox" />';
+    const input = el<HTMLInputElement>('#cb');
+    const result = await fillElement([input], 'combobox', { kind: 'text', text: 'Nowhere' });
+    expect(result.ok).toBe(false);
+    expect(input.value).toBe('');
+  });
+
   it('never clicks submit or plain buttons when no option matches', async () => {
     document.body.innerHTML = `
       <form id="f">

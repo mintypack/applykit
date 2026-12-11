@@ -70,11 +70,35 @@ describe('prepareFrame', () => {
     expect(input('resume').files?.[0]?.name).toBe('cv.pdf');
   });
 
+  it('keeps filling other fields when getResume rejects', async () => {
+    const { report } = await prepareFrame({
+      profile,
+      resumeId: 'r1',
+      getResume: async () => {
+        throw new Error('Storage unavailable');
+      },
+      scanOptions,
+    });
+    expect(input('first_name').value).toBe('Ada');
+    expect(report.filled.map((f) => f.label)).toContain('First Name');
+    expect(report.toCheck).toContainEqual(expect.objectContaining({ label: 'Resume/CV', reason: 'Storage unavailable' }));
+  });
+
   it('does not call getResume when there is no resume field', async () => {
     document.querySelector('#resume')?.remove();
     const getResume = vi.fn(async () => pdf);
     await prepareFrame({ profile, resumeId: 'r1', getResume, scanOptions });
     expect(getResume).not.toHaveBeenCalled();
+  });
+
+  it('adds one Captcha entry for several captcha iframes', async () => {
+    for (const src of ['https://www.google.com/recaptcha/api2/anchor', 'https://www.google.com/recaptcha/api2/bframe']) {
+      const frame = document.createElement('iframe');
+      vi.spyOn(frame, 'getAttribute').mockReturnValue(src);
+      document.body.append(frame);
+    }
+    const { report } = await prepareFrame({ profile, resumeId: null, getResume: async () => null, scanOptions });
+    expect(report.toCheck.filter((item) => item.label === 'Captcha')).toHaveLength(1);
   });
 
   it('lists captcha iframes under to check', async () => {

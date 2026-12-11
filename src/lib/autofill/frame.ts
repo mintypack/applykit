@@ -1,5 +1,5 @@
 import type { FilledField, FillValue, FrameReport, MappingResult, PrepareResult, Profile, ResumePdfWire, ScannedField } from '../types';
-import { fillElement } from './fill';
+import { fillElement, type FillOutcome } from './fill';
 import { matchRule } from './rules';
 import { scanFields, type ScanOptions, type ScanResult } from './scan';
 
@@ -27,6 +27,10 @@ function resumeToFile(pdf: ResumePdfWire): File {
   return new File([bytes], pdf.name, { type: pdf.type });
 }
 
+function failureReason(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : 'Could not fill this field';
+}
+
 // Fills one field and records the outcome in the report
 async function fillAndRecord(
   field: ScannedField,
@@ -36,7 +40,9 @@ async function fillAndRecord(
   resumeFile?: File,
 ): Promise<boolean> {
   const els = scan?.elements.get(field.id) ?? [];
-  const outcome = await fillElement(els, field.kind, value, resumeFile);
+  const outcome = await fillElement(els, field.kind, value, resumeFile).catch(
+    (error: unknown): FillOutcome => ({ ok: false, reason: failureReason(error) }),
+  );
   if (!outcome.ok) {
     report.toCheck.push({ id: field.id, label: field.label, reason: outcome.reason });
     return false;
@@ -61,7 +67,13 @@ export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> 
     if (match.value.kind === 'resume') {
       const { resumeId, getResume } = input;
       resumeFile ??= resumeId === null ? Promise.resolve(undefined) : getResume(resumeId).then((pdf) => (pdf ? resumeToFile(pdf) : undefined));
-      const file = await resumeFile;
+      let file: File | undefined;
+      try {
+        file = await resumeFile;
+      } catch (error) {
+        report.toCheck.push({ id: field.id, label: field.label, reason: failureReason(error) });
+        continue;
+      }
       if (!file) {
         report.toCheck.push({ id: field.id, label: field.label, reason: 'No resume selected' });
         continue;
@@ -72,11 +84,8 @@ export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> 
     await fillAndRecord(field, match.value, 'rule', report);
   }
 
-  for (const frame of Array.from(document.querySelectorAll('iframe'))) {
-    if (CAPTCHA_SRC.test(frame.getAttribute('src') ?? '')) {
-      report.toCheck.push({ id: '', label: 'Captcha', reason: 'Solve this one yourself' });
-    }
-  }
+  const hasCaptcha = Array.from(document.querySelectorAll('iframe')).some((frame) => CAPTCHA_SRC.test(frame.getAttribute('src') ?? ''));
+  if (hasCaptcha) report.toCheck.push({ id: '', label: 'Captcha', reason: 'Solve this one yourself' });
   return { report, pending };
 }
 

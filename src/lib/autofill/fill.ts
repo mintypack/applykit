@@ -131,6 +131,7 @@ function candidateOptions(el: Element, before: Set<Element>): Element[] {
 
 async function fillCombobox(el: Element, wanted: string): Promise<FillOutcome> {
   const before = new Set(visibleOptions(el.ownerDocument));
+  const priorText = el instanceof HTMLInputElement ? el.value : '';
   mouseSequence(el);
   if (el instanceof HTMLInputElement) {
     setNativeValue(el, wanted);
@@ -145,6 +146,10 @@ async function fillCombobox(el: Element, wanted: string): Promise<FillOutcome> {
     }
     if (Date.now() >= deadline) break;
     await sleep(OPTION_POLL_MS);
+  }
+  if (el instanceof HTMLInputElement) {
+    setNativeValue(el, priorText);
+    fire(el, 'input');
   }
   el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   return OPTION_NOT_FOUND;
