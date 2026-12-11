@@ -91,7 +91,10 @@ export function scanExtra(doc: Document): ExtraScan {
     const input = upload.querySelector('input[type="file"]');
     if (!(input instanceof HTMLInputElement)) continue;
     const hasValue = upload.querySelector(UPLOADED_FILE) !== null || (input.files?.length ?? 0) > 0;
-    add(field([input], input, { kind: 'file', typeable: false, hasValue }), [input]);
+    const scanned = field([input], input, { kind: 'file', typeable: false, hasValue });
+    // The upload's own label reads "Upload a file"; the section heading ("Resume/CV") names what it takes
+    const heading = resolveSection(input, '');
+    add(heading ? { ...scanned, label: heading, section: resolveSection(input, heading) } : scanned, [input]);
   }
 
   return { fields, elements, owned };

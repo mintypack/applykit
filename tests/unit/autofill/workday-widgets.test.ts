@@ -221,6 +221,20 @@ describe('Workday widgets', () => {
     expect(ids).not.toContain('delete-file');
     expect(ids).not.toContain('select-files');
   });
+
+  it('attaches the resume when no upload is listed', async () => {
+    load('workday-experience.html');
+    // The fixture stays as captured; the listed upload is removed at runtime
+    el('[data-automation-id="file-upload-item"]').remove();
+    const file = scanExtra(document).fields.find((f) => f.kind === 'file');
+    expect(file).toMatchObject({ label: 'Resume/CV', hasValue: false });
+    const report = await prepare('r1');
+    expect(el<HTMLInputElement>('input[type="file"]').files?.[0]?.name).toBe('cv.pdf');
+    expect(report.filled.map((f) => f.label)).toContain('Resume/CV');
+    const ids = clicks.map((target) => target.getAttribute('data-automation-id'));
+    expect(ids).not.toContain('delete-file');
+    expect(ids).not.toContain('select-files');
+  });
 });
 
 describe('Terms checkbox', () => {
