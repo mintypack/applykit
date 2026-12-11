@@ -148,6 +148,8 @@ function hasValueOf(kind: FieldKind, members: Element[]): boolean {
       return !!selected && selected.value !== '' && !PLACEHOLDER_OPTION.test((selected.textContent ?? '').trim());
     }
     case 'radio':
+    case 'checkbox':
+    case 'checkboxGroup':
       return members.some((member) => (member as HTMLInputElement).checked);
     case 'file':
       return ((first as HTMLInputElement).files?.length ?? 0) > 0;

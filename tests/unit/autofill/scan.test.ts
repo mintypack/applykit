@@ -138,6 +138,17 @@ describe('scanFields on custom.html', () => {
     expect(group).toMatchObject({ label: 'Languages', options: ['English', 'Spanish'], hasValue: false });
   });
 
+  it('reports hasValue for a checkbox group with a ticked member and a ticked single checkbox', () => {
+    document.querySelector('form')?.insertAdjacentHTML(
+      'beforeend',
+      '<fieldset><legend>Languages</legend><label><input type="checkbox" name="lang" value="en" /> English</label><label><input type="checkbox" name="lang" value="es" checked /> Spanish</label></fieldset>',
+    );
+    (document.querySelector('input[name="privacy"]') as HTMLInputElement).checked = true;
+    const { fields } = scanFields(document, { checkGeometry: false });
+    expect(fields.find((field) => field.kind === 'checkboxGroup')?.hasValue).toBe(true);
+    expect(fields.find((field) => field.label === 'I agree to the privacy policy')?.hasValue).toBe(true);
+  });
+
   it('keeps ids stable across two scans and unique across fields', () => {
     const first = scanFields(document, { checkGeometry: false }).fields.map((field) => field.id);
     const second = scanFields(document, { checkGeometry: false }).fields.map((field) => field.id);

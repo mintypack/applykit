@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import type { Profile } from '../types';
+import type { Profile, WorkEntry } from '../types';
 
 const KEY = 'profile';
 
@@ -45,10 +45,18 @@ function resolvePath(p: Profile, path: string): unknown {
   return current;
 }
 
+// The work entry with no end date, when there is exactly one
+export function currentJob(p: Profile): WorkEntry | null {
+  const current = p.work.filter((entry) => entry.end === null);
+  return current.length === 1 ? (current[0] ?? null) : null;
+}
+
 export function getProfileValue(p: Profile, path: string): string | null {
   if (path === 'fullName') {
     return p.firstName && p.lastName ? `${p.firstName} ${p.lastName}` : null;
   }
+  if (path === 'currentCompany') return currentJob(p)?.company || null;
+  if (path === 'currentTitle') return currentJob(p)?.title || null;
   const value = resolvePath(p, path);
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'string') return value === '' ? null : value;

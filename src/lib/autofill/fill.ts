@@ -90,14 +90,16 @@ function fillCheckboxes(members: Element[], wanted: string[]): FillOutcome {
     if (!match) return OPTION_NOT_FOUND;
     chosen.add(match);
   }
-  for (const box of boxes) {
-    if (box.checked !== chosen.has(box)) box.click();
+  // Only ticks, so boxes the user ticked stay ticked
+  for (const box of chosen) {
+    if (!box.checked) box.click();
   }
   return { ok: true };
 }
 
+// Only ticks, never unticks a box the user ticked
 function fillCheckbox(box: HTMLInputElement, checked: boolean): FillOutcome {
-  if (box.checked !== checked) box.click();
+  if (checked && !box.checked) box.click();
   return { ok: true };
 }
 

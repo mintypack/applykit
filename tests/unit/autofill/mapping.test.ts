@@ -133,18 +133,87 @@ describe('validateMapping', () => {
     expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'No profile data' }]);
   });
 
-  it("ignores the model's option on boolean paths", () => {
+  it('checks a boolean path when the model reads the question the other way round', () => {
     const results = run(
       [{ id: 'af-1', action: 'choose', option: 'Yes', path: 'workAuth.needsSponsorship' }],
+      [field('af-1', 'Can you work in the US without sponsorship?', 'radio', ['Yes', 'No'])],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Question may be worded the other way round' }]);
+  });
+
+  it('fills a boolean path without review when the model agrees with the profile', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'No', path: 'workAuth.needsSponsorship' }],
       [field('af-1', 'Need sponsorship?', 'radio', ['Yes', 'No'])],
     );
     expect(results).toEqual([
-      {
-        id: 'af-1',
-        outcome: 'fill',
-        value: { kind: 'option', option: 'No' },
-        path: 'workAuth.needsSponsorship',
-      },
+      { id: 'af-1', outcome: 'fill', value: { kind: 'option', option: 'No' }, path: 'workAuth.needsSponsorship' },
+    ]);
+  });
+
+  it('checks a reversed reading on an option-less combobox too', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'Yes', path: 'workAuth.needsSponsorship' }],
+      [field('af-1', 'Can you work without sponsorship?', 'combobox')],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Question may be worded the other way round' }]);
+  });
+
+  it('checks a Yes or No answer justified by a non-boolean path', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'No', path: 'address.country' }],
+      [field('af-1', 'Are you a Singapore citizen?', 'radio', ['Yes', 'No'])],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Answer this one yourself' }]);
+  });
+
+  it('checks a Yes or No answer with a non-boolean path on an option-less select', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'choose', option: 'No', path: 'address.country' }],
+      [field('af-1', 'Are you a Singapore citizen?', 'select')],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Answer this one yourself' }]);
+  });
+
+  it('treats choose on an option-less combobox as fill', () => {
+    const p = { ...profile, eeo: { ...profile.eeo, gender: 'Woman' } };
+    const results = run(
+      [
+        { id: 'af-1', action: 'choose', option: 'Female', path: 'eeo.gender' },
+        { id: 'af-2', action: 'choose', option: 'No', path: 'workAuth.needsSponsorship' },
+      ],
+      [field('af-1', 'Gender', 'combobox'), field('af-2', 'Need sponsorship?', 'combobox')],
+      p,
+    );
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'Woman' }, path: 'eeo.gender' },
+      { id: 'af-2', outcome: 'fill', value: { kind: 'text', text: 'No' }, path: 'workAuth.needsSponsorship' },
+    ]);
+  });
+
+  it.each(['work.0.company', 'education.0.school', 'skills.0', 'work'])('rejects the unadvertised path %s', (path) => {
+    const p: Profile = {
+      ...profile,
+      work: [{ company: 'Acme', title: 'Dev', location: '', start: '2020-01', end: null, description: '' }],
+      education: [{ school: 'MIT', degree: 'BS', field: 'CS', start: '2015-09', end: '2019-06', gpa: '' }],
+    };
+    const results = run([{ id: 'af-1', action: 'fill', path }], [field('af-1', 'Current company')], p);
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'No profile data' }]);
+    const chosen = run([{ id: 'af-1', action: 'choose', option: 'Acme', path }], [field('af-1', 'Company', 'select', ['Acme'])], p);
+    expect(chosen).toEqual([{ id: 'af-1', outcome: 'check', reason: 'No profile data' }]);
+  });
+
+  it('fills the current company from the one current job', () => {
+    const p: Profile = {
+      ...profile,
+      work: [
+        { company: 'Initech', title: 'Intern', location: '', start: '2018-01', end: '2019-12', description: '' },
+        { company: 'Acme', title: 'Dev', location: '', start: '2020-01', end: null, description: '' },
+      ],
+    };
+    const results = run([{ id: 'af-1', action: 'fill', path: 'currentCompany' }], [field('af-1', 'Current company')], p);
+    expect(results).toEqual([
+      { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'Acme' }, path: 'currentCompany' },
     ]);
   });
 
@@ -225,6 +294,14 @@ describe('validateMapping', () => {
     expect(results).toEqual([
       { id: 'af-1', outcome: 'fill', value: { kind: 'check', checked: true }, path: 'workAuth.authorizedUS' },
     ]);
+  });
+
+  it('leaves a single checkbox unticked when the profile says No', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'workAuth.needsSponsorship' }],
+      [field('af-1', 'I will need sponsorship', 'checkbox')],
+    );
+    expect(results).toEqual([{ id: 'af-1', outcome: 'check', reason: 'Profile says No, left unticked' }]);
   });
 
   it('checks a single checkbox with a non-boolean path', () => {
@@ -321,6 +398,15 @@ describe('buildMappingPrompt', () => {
     const index = user.split('\n\n')[0]?.split('\n') ?? [];
     expect(index).toContain('address.city');
     expect(index.filter((l) => /^(work|education)\b/.test(l))).toEqual([]);
+    expect(index).toEqual(expect.arrayContaining(['currentCompany', 'currentTitle']));
+  });
+
+  it('lists current job paths only when exactly one job is current', () => {
+    const job = { company: 'Acme', title: 'Dev', location: '', start: '2020-01', end: null, description: '' };
+    const indexFor = (work: Profile['work']) =>
+      (buildMappingPrompt([field('af-1', 'City')], { ...profile, work })[1]?.content ?? '').split('\n\n')[0]?.split('\n') ?? [];
+    expect(indexFor([])).not.toContain('currentCompany');
+    expect(indexFor([job, { ...job, company: 'Globex' }])).not.toContain('currentTitle');
   });
 });
 

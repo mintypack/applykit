@@ -63,12 +63,19 @@ describe('fillElement', () => {
     expect(radios.map((r) => r.checked)).toEqual([false, true]);
   });
 
-  it('brings a checkbox group to the requested state', async () => {
+  it('ticks the chosen boxes of a group and keeps boxes the user ticked', async () => {
     document.body.innerHTML =
       '<label><input type="checkbox" name="c" checked /> Alpha</label><label><input type="checkbox" name="c" /> Beta</label>';
     const boxes = Array.from(document.querySelectorAll('input'));
     expect(await fillElement(boxes, 'checkboxGroup', { kind: 'options', options: ['Beta'] })).toEqual({ ok: true });
-    expect(boxes.map((b) => b.checked)).toEqual([false, true]);
+    expect(boxes.map((b) => b.checked)).toEqual([true, true]);
+  });
+
+  it('never unticks a single checkbox', async () => {
+    document.body.innerHTML = '<input type="checkbox" checked />';
+    const box = el<HTMLInputElement>('input');
+    expect(await fillElement([box], 'checkbox', { kind: 'check', checked: false })).toEqual({ ok: true });
+    expect(box.checked).toBe(true);
   });
 
   it('ticks an unticked checkbox', async () => {

@@ -1,5 +1,5 @@
 import { chatJson, type ChatMessage } from '../llm/client';
-import { getProfileBoolean, getProfileList, getProfileValue } from '../storage/profile';
+import { currentJob, getProfileBoolean, getProfileList, getProfileValue } from '../storage/profile';
 import type { FillValue, MappingResult, Profile, ScannedField, Settings } from '../types';
 
 const BOOLEAN_PATHS = new Set(['workAuth.authorizedUS', 'workAuth.needsSponsorship']);
@@ -28,7 +28,9 @@ Rules:
 {"id":"af-11","action":"skip","reason":"No veteran status in profile"}
 ]}`;
 
-// Dotted leaf paths of the profile, plus the virtual fullName
+const REVERSED_QUESTION = 'Question may be worded the other way round';
+
+// Dotted leaf paths of the profile, plus the virtual fullName and current job paths
 function collectPaths(value: unknown, prefix: string, out: string[]): void {
   if (Array.isArray(value)) {
     if (!OBJECT_LIST_PATHS.has(prefix)) out.push(prefix);
@@ -45,6 +47,7 @@ function collectPaths(value: unknown, prefix: string, out: string[]): void {
 
 function availablePaths(profile: Profile): string[] {
   const paths = ['fullName'];
+  if (currentJob(profile) !== null) paths.push('currentCompany', 'currentTitle');
   collectPaths(profile, '', paths);
   return paths;
 }
@@ -99,12 +102,37 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-function mapFill(field: ScannedField, entry: Record<string, unknown>, profile: Profile): MappingResult {
+// The entry's path when it is one of the advertised paths
+function knownPath(entry: Record<string, unknown>, profile: Profile): string | null {
   const path = str(entry.path);
+  return path !== null && availablePaths(profile).includes(path) ? path : null;
+}
+
+// True for an option starting with Yes, false for one starting with No, null otherwise
+function yesNo(text: string): boolean | null {
+  if (/^yes\b/i.test(text.trim())) return true;
+  if (/^no\b/i.test(text.trim())) return false;
+  return null;
+}
+
+// True when the model's Yes or No option on a boolean path is the opposite of the profile answer
+function readsReversed(field: ScannedField, entry: Record<string, unknown>, path: string, profile: Profile): boolean {
+  const picked = str(entry.option);
+  const answer = getProfileBoolean(profile, path);
+  if (!BOOLEAN_PATHS.has(path) || picked === null || answer === null) return false;
+  const option = field.options.length > 0 ? findOption(field.options, picked) : picked;
+  const read = option === null ? null : yesNo(option);
+  return read !== null && read !== answer;
+}
+
+function mapFill(field: ScannedField, entry: Record<string, unknown>, profile: Profile): MappingResult {
+  const path = knownPath(entry, profile);
   if (path === null) return check(field.id, 'No profile data');
+  if (readsReversed(field, entry, path, profile)) return check(field.id, REVERSED_QUESTION);
   if (field.kind === 'checkbox') {
     const checked = BOOLEAN_PATHS.has(path) ? getProfileBoolean(profile, path) : null;
     if (checked === null) return check(field.id, 'No profile data');
+    if (!checked) return check(field.id, 'Profile says No, left unticked');
     return fill(field.id, { kind: 'check', checked }, path);
   }
   if (OPTION_KINDS.has(field.kind) && field.options.length > 0) {
@@ -147,12 +175,22 @@ function mapMultiChoice(field: ScannedField, wanted: unknown[], path: string, pr
 }
 
 function mapChoose(field: ScannedField, entry: Record<string, unknown>, profile: Profile): MappingResult {
-  const path = str(entry.path);
+  const path = knownPath(entry, profile);
   if (path === null) return check(field.id, 'No profile data');
   if (Array.isArray(entry.options)) return mapMultiChoice(field, entry.options as unknown[], path, profile);
-  if (BOOLEAN_PATHS.has(path)) return mapBooleanChoice(field, path, profile);
 
   const picked = str(entry.option);
+  // A Yes or No answer needs a boolean profile path behind it
+  if (picked !== null && yesNo(picked) !== null && !BOOLEAN_PATHS.has(path)) {
+    return check(field.id, 'Answer this one yourself');
+  }
+  // The site loads the options only when opened, so the profile value is typed in
+  if (OPTION_KINDS.has(field.kind) && field.options.length === 0) return mapFill(field, entry, profile);
+  if (BOOLEAN_PATHS.has(path)) {
+    if (readsReversed(field, entry, path, profile)) return check(field.id, REVERSED_QUESTION);
+    return mapBooleanChoice(field, path, profile);
+  }
+
   const option = picked === null ? null : findOption(field.options, picked);
   if (option === null) return check(field.id, "Model picked an option that isn't on the form");
   const value = getProfileValue(profile, path);

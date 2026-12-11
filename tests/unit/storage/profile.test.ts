@@ -64,6 +64,27 @@ describe('getProfileValue', () => {
   });
 });
 
+describe('current job paths', () => {
+  const job = { company: 'Acme', title: 'Dev', location: '', start: '2020-01', end: null, description: '' };
+  const past = { ...job, company: 'Initech', title: 'Intern', end: '2019-12' };
+
+  it('resolves currentCompany and currentTitle from the one current job', () => {
+    const p = { ...EMPTY_PROFILE, work: [past, job] };
+    expect(getProfileValue(p, 'currentCompany')).toBe('Acme');
+    expect(getProfileValue(p, 'currentTitle')).toBe('Dev');
+  });
+
+  it('is null with no current job', () => {
+    expect(getProfileValue({ ...EMPTY_PROFILE, work: [past] }, 'currentCompany')).toBeNull();
+  });
+
+  it('is null with two current jobs', () => {
+    const p = { ...EMPTY_PROFILE, work: [job, { ...job, company: 'Globex' }] };
+    expect(getProfileValue(p, 'currentCompany')).toBeNull();
+    expect(getProfileValue(p, 'currentTitle')).toBeNull();
+  });
+});
+
 describe('getProfileBoolean', () => {
   it('returns the raw boolean', () => expect(getProfileBoolean(profile, 'workAuth.needsSponsorship')).toBe(false));
   it('returns null for non-booleans', () => expect(getProfileBoolean(profile, 'email')).toBeNull());
