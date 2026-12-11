@@ -3,6 +3,7 @@ import { send } from '@/lib/messaging';
 import { isYearMonth } from '@/lib/profile/dates';
 import { getProfile, saveProfile } from '@/lib/storage/profile';
 import type { EducationEntry, Profile, WorkEntry } from '@/lib/types';
+import { MasterSection } from './MasterSection';
 import { ResumesSection } from './ResumesSection';
 
 interface TextFieldProps {
@@ -231,6 +232,7 @@ export function ProfileTab() {
   return (
     <div className="stack">
       <ResumesSection />
+      <MasterSection />
 
       <section className="section">
         <h2>Import</h2>
