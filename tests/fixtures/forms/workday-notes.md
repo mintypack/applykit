@@ -38,6 +38,7 @@ Observed on one live Workday tenant (renamed Acme) on 2026-12-10 and 2026-12-11,
 - Work row fields: jobTitle, companyName, location, currentlyWorkHere (checkbox), startDate, endDate, roleDescription (textarea).
 - Education row fields: school (multiselect), degree (dropdown button), fieldOfStudy (multiselect), firstYearAttended, lastYearAttended.
 - From and To dates are `role="group"` month/year parts with a hidden "current value is MM/YYYY" readout.
+- Live check (Kohl's tenant, 2026-12-11, Work Experience dates): each part (`dateSectionMonth-input`, `dateSectionYear-input`, `role="spinbutton"`) is a React input with onChange, onFocus, onBlur and onKeyDown. The native setter plus plain `input`, `change` and `blur` events showed "3" and "2023" and the readout "current value is 3/2023", yet Save and Continue still reported "The field From is required and must have a value." React's onBlur listens to `focusout`, which a plain `Event('blur')` never triggers. `focus()` on the part, the native setter, `input`, then `focus()` on the next part and a final `blur()` on the last made Save and Continue stop flagging From.
 - The Education section says to enter "Not Applicable" when there is no school.
 - Websites (second tenant, 2026-12-11, captured in workday-websites.html): `[aria-labelledby="Websites-section"]` holds one panel per website, `Websites-<n>-panel`, each with a "Delete" button and a `formField-url` text input. The add-button reads "Add" with no rows and "Add Another" with rows (Work Experience and Education read the same way on this tenant). A synthetic `.click()` on it added a "Websites 2" panel with a new `formField-url` input. Native setter plus `input`, `change` and `blur` kept the value. The panel's Delete button removed it.
 - An uploaded resume shows `file-upload-item-name`, `file-upload-successful`, and a `delete-file` button labelled "Delete <file name>".
@@ -62,5 +63,4 @@ These were not checked during capture. Code uses the Plan 1 generic behaviour fo
 - whether Escape or blur changes a dropdown's value;
 - what an option click commits: trigger text, list closing, pill appearing;
 - how the bare `input[type=text]` beside each dropdown is hidden on the live page;
-- whether setting a date part with the native value setter plus `input` and `blur` keeps its value;
 - whether ticking "I currently work here" hides To.

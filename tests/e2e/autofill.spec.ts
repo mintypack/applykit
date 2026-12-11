@@ -459,12 +459,18 @@ test.describe('Workday', () => {
     await expect(work.locator('[name="location"]')).toHaveValue('Remote');
     await expect(work.locator('[data-automation-id="formField-roleDescription"] textarea')).toHaveValue('Built tools');
     await expect(work.locator('[id$="--startDate-dateSectionMonth-input"]')).toHaveValue('03');
+    await expect(work.locator('[id$="--startDate-dateSectionMonth-input"]')).toHaveAttribute('data-saved', '03');
     await expect(work.locator('[id$="--startDate-dateSectionYear-input"]')).toHaveValue('2021');
+    await expect(work.locator('[id$="--startDate-dateSectionYear-input"]')).toHaveAttribute('data-saved', '2021');
     await expect(work.locator('[id$="--endDate-dateSectionMonth-input"]')).toHaveValue('06');
+    await expect(work.locator('[id$="--endDate-dateSectionMonth-input"]')).toHaveAttribute('data-saved', '06');
     await expect(work.locator('[id$="--endDate-dateSectionYear-input"]')).toHaveValue('2023');
+    await expect(work.locator('[id$="--endDate-dateSectionYear-input"]')).toHaveAttribute('data-saved', '2023');
     const education = page.locator('[aria-labelledby="Education-section"]');
     await expect(education.locator('[id$="--firstYearAttended-dateSectionYear-input"]')).toHaveValue('2016');
+    await expect(education.locator('[id$="--firstYearAttended-dateSectionYear-input"]')).toHaveAttribute('data-saved', '2016');
     await expect(education.locator('[id$="--lastYearAttended-dateSectionYear-input"]')).toHaveValue('2020');
+    await expect(education.locator('[id$="--lastYearAttended-dateSectionYear-input"]')).toHaveAttribute('data-saved', '2020');
 
     // The school leaf from workday-school-search.html, then the degree from workday-degree-open.html
     expect(events.clicks.filter((click) => click.option).map((click) => [click.automationId, click.text])).toEqual([

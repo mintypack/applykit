@@ -147,6 +147,18 @@ export function emulateWorkday(doc: Document, captures: Record<string, string>):
     true,
   );
 
+  // "React's onBlur listens to focusout, which a plain Event('blur') never triggers": a date part saves its value on focusout, shown as data-saved
+  doc.addEventListener(
+    'focusout',
+    (event) => {
+      const target = event.target;
+      if (target instanceof HTMLInputElement && target.matches('[data-automation-id^="dateSection"][data-automation-id$="-input"]')) {
+        target.setAttribute('data-saved', target.value);
+      }
+    },
+    true,
+  );
+
   doc.addEventListener(
     'keydown',
     (event) => {

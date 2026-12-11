@@ -1,5 +1,5 @@
 import type { FillOutcome, FillValue, ScannedField } from '../../types';
-import { fillTextLike, fire, mouseSequence, normalize, OPTION_NOT_FOUND, pressKey, setNativeValue, sleep, WRONG_VALUE } from '../fill';
+import { fire, mouseSequence, normalize, OPTION_NOT_FOUND, pressKey, setNativeValue, sleep, WRONG_VALUE } from '../fill';
 import { resolveLabel, resolveSection } from '../labels';
 import { idFor, optionText, type ExtraScan } from '../scan';
 
@@ -175,6 +175,13 @@ async function fillPicker(input: HTMLInputElement, picker: Element, wanted: stri
   return CHECK_SELECTION;
 }
 
+// Workday saves a date part when it loses focus (focusout), which a plain blur event never triggers (workday-notes.md)
+function typeDatePart(input: HTMLInputElement, text: string): void {
+  input.focus();
+  setNativeValue(input, text);
+  fire(input, 'input');
+}
+
 function fillMonthYear(parts: Element[], value: FillValue): FillOutcome {
   const date = value.kind === 'text' ? YEAR_MONTH.exec(value.text.trim()) : null;
   if (!date) return WRONG_VALUE;
@@ -183,8 +190,10 @@ function fillMonthYear(parts: Element[], value: FillValue): FillOutcome {
   const monthInput = part(MONTH_PART);
   const yearInput = part(YEAR_PART);
   if ((monthInput && !month) || !year) return WRONG_VALUE;
-  if (monthInput && month) fillTextLike(monthInput, month);
-  if (yearInput) fillTextLike(yearInput, year);
+  if (monthInput && month) typeDatePart(monthInput, month);
+  if (yearInput) typeDatePart(yearInput, year);
+  // Leaving the last part is what saves it
+  (yearInput ?? monthInput)?.blur();
   return { ok: true };
 }
 

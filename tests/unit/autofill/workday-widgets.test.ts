@@ -227,7 +227,9 @@ describe('Workday widgets', () => {
     const outcome = await (fillWidget(field, els, { kind: 'text', text: '2021-03' }) ?? Promise.reject(new Error('not owned')));
     expect(outcome).toEqual({ ok: true });
     expect(el<HTMLInputElement>('[id$="--startDate-dateSectionMonth-input"]').value).toBe('03');
+    expect(el<HTMLInputElement>('[id$="--startDate-dateSectionMonth-input"]').getAttribute('data-saved')).toBe('03');
     expect(el<HTMLInputElement>('[id$="--startDate-dateSectionYear-input"]').value).toBe('2021');
+    expect(el<HTMLInputElement>('[id$="--startDate-dateSectionYear-input"]').getAttribute('data-saved')).toBe('2021');
     expect(clicks).toHaveLength(0);
   });
 
@@ -237,6 +239,7 @@ describe('Workday widgets', () => {
     const outcome = await (fillWidget(field, els, { kind: 'text', text: '2019-09' }) ?? Promise.reject(new Error('not owned')));
     expect(outcome).toEqual({ ok: true });
     expect(el<HTMLInputElement>('[id$="--firstYearAttended-dateSectionYear-input"]').value).toBe('2019');
+    expect(el<HTMLInputElement>('[id$="--firstYearAttended-dateSectionYear-input"]').getAttribute('data-saved')).toBe('2019');
   });
 
   it('the source dropdown stays on the generic path', async () => {

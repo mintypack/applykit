@@ -125,11 +125,17 @@ describe('Workday rows', () => {
     expect(input('[name="jobTitle"]').value).toBe('Software Engineer');
     expect(input('[name="companyName"]').value).toBe('Initech');
     expect(input('[id$="--startDate-dateSectionMonth-input"]').value).toBe('03');
+    expect(input('[id$="--startDate-dateSectionMonth-input"]').getAttribute('data-saved')).toBe('03');
     expect(input('[id$="--startDate-dateSectionYear-input"]').value).toBe('2021');
+    expect(input('[id$="--startDate-dateSectionYear-input"]').getAttribute('data-saved')).toBe('2021');
     expect(input('[id$="--endDate-dateSectionMonth-input"]').value).toBe('06');
+    expect(input('[id$="--endDate-dateSectionMonth-input"]').getAttribute('data-saved')).toBe('06');
     expect(input('[id$="--endDate-dateSectionYear-input"]').value).toBe('2023');
+    expect(input('[id$="--endDate-dateSectionYear-input"]').getAttribute('data-saved')).toBe('2023');
     expect(input('[id$="--firstYearAttended-dateSectionYear-input"]').value).toBe('2016');
+    expect(input('[id$="--firstYearAttended-dateSectionYear-input"]').getAttribute('data-saved')).toBe('2016');
     expect(input('[id$="--lastYearAttended-dateSectionYear-input"]').value).toBe('2020');
+    expect(input('[id$="--lastYearAttended-dateSectionYear-input"]').getAttribute('data-saved')).toBe('2020');
     expect(clickedText(LEAF)).toEqual(['Sanford Medical Center']);
     expect(clickedText('ul[role="listbox"] [role="option"]')).toEqual(['Bachelor of Science']);
     expect(filledLabels(report)).toEqual(
