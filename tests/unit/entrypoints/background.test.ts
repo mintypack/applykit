@@ -684,7 +684,7 @@ describe('drafts', () => {
 
 describe('style notes and merging', () => {
   const URL_FORM = 'https://jobs.example.com/apply';
-  const full = () => Array.from({ length: 300 }, (_, i) => ({ id: `n${i}`, text: `note ${i}`, source: 'manual', at: i + 1 }));
+  const full = () => Array.from({ length: 300 }, (_, i) => ({ id: `n${i}`, text: `note ${i}`, source: 'style', at: i + 1 }));
   const readNotes = async () =>
     ((await fakeBrowser.storage.local.get('memory')).memory as { notes: { text: string; source: string; at: number }[] } | undefined)?.notes ?? [];
 
@@ -727,10 +727,39 @@ describe('style notes and merging', () => {
     const notes = await readNotes();
     expect(notes).toHaveLength(101);
     expect(notes.at(-1)?.text).toBe('fresh');
-    expect(notes[0]?.source).toBe('merge');
+    expect(notes[0]?.source).toBe('style');
     const remembered = (await fakeBrowser.storage.session.get('remembered')).remembered as { text: string; undo: { kind: string } }[];
     expect(remembered).toHaveLength(1);
-    expect(remembered[0]).toMatchObject({ text: 'Memory tidied: 300 notes merged', undo: { kind: 'merge' } });
+    expect(remembered[0]).toMatchObject({ text: 'Memory tidied: 300 style notes merged', undo: { kind: 'merge' } });
+  });
+
+  it('a merge at the cap merges only style notes and leaves manual notes as they are', async () => {
+    const manual = Array.from({ length: 150 }, (_, i) => ({ id: `m${i}`, text: `fact ${i}`, source: 'manual', at: 2 * i + 1 }));
+    const style = Array.from({ length: 150 }, (_, i) => ({ id: `s${i}`, text: `style ${i}`, source: 'style', at: 2 * i + 2 }));
+    await fakeBrowser.storage.local.set({ memory: { notes: [...manual, ...style], answers: [] } });
+    vi.mocked(chatJson).mockResolvedValue({ notes: Array.from({ length: 50 }, (_, i) => `merged ${i}`) });
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'memory:addNote', text: 'fresh', source: 'manual' })).toEqual({ ok: true });
+    const sent = vi.mocked(chatJson).mock.calls[0]?.[2].at(-1)?.content ?? '';
+    expect(sent).toContain('style 0');
+    expect(sent).not.toContain('fact 0');
+    const notes = await readNotes();
+    expect(notes.filter((n) => n.source === 'manual').slice(0, 150)).toEqual(manual);
+    expect(notes.filter((n) => n.source === 'style').map((n) => n.text)).toEqual(Array.from({ length: 50 }, (_, i) => `merged ${i}`));
+    expect(notes.at(-1)).toMatchObject({ text: 'fresh', source: 'manual' });
+    const remembered = (await fakeBrowser.storage.session.get('remembered')).remembered as { text: string }[];
+    expect(remembered[0]?.text).toBe('Memory tidied: 150 style notes merged');
+  });
+
+  it('a memory full of manual notes asks no model and says Memory is full. Delete a note first.', async () => {
+    await fakeBrowser.storage.local.set({ memory: { notes: full().map((n) => ({ ...n, source: 'manual' })), answers: [] } });
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'memory:addNote', text: 'fresh', source: 'manual' })).toEqual({
+      ok: false,
+      message: 'Memory is full. Delete a note first.',
+    });
+    expect(chatJson).not.toHaveBeenCalled();
+    expect(await readNotes()).toHaveLength(300);
   });
 
   it('a rejected merge replies Memory is full. Delete a note first.', async () => {

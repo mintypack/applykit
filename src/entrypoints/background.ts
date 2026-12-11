@@ -173,14 +173,17 @@ async function pastePosting(tabId: number, pasted: string): Promise<Posting> {
   return posting;
 }
 
-// Merges the notes when memory is full; true when there is room for one more note afterwards
+// Merges the style notes when memory is full; true when there is room for one more note afterwards.
+// Manual notes are never merged, so memory full of them stays full.
 async function makeRoomForNote(): Promise<boolean> {
   const { notes } = await getMemory();
   if (notes.length < MAX_NOTES) return true;
-  const merged = await mergeNotes(await getSettings(), notes);
+  const style = notes.filter((n) => n.source === 'style');
+  if (style.length < 2) return false;
+  const merged = await mergeNotes(await getSettings(), style);
   if (merged === null) return false;
   await applyMerge(merged, notes);
-  return merged.length < MAX_NOTES;
+  return notes.length - style.length + merged.length < MAX_NOTES;
 }
 
 // Asks the model what an edited draft says about the owner's style and remembers it

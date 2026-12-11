@@ -147,7 +147,7 @@ export interface AutofillReport {
 export interface MemoryNote {
   id: string;
   text: string;
-  source: 'style' | 'manual' | 'merge';
+  source: 'style' | 'manual';
   at: number;
 }
 export interface SavedAnswer {

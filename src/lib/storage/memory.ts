@@ -67,18 +67,20 @@ export function learnNote(text: string, source: MemoryNote['source']): Promise<R
   });
 }
 
-// Replaces the notes with merged ones and records the merge in one write job, so merged notes are never newer than the entry.
+// Replaces the style notes with merged ones and records the merge in one write job; manual notes stay as they are.
+// Merged notes and the entry share one time, later than every stored note, so undo tells later notes apart.
 // Rejects when the notes changed since the merge was asked for.
 export function applyMerge(texts: string[], basedOn: MemoryNote[]): Promise<RememberedEntry> {
   return serialised(async () => {
     const memory = await getMemory();
     const unchanged = memory.notes.length === basedOn.length && memory.notes.every((n, i) => n.id === basedOn[i]?.id && n.text === basedOn[i]?.text);
     if (!unchanged) throw new Error('Memory changed while it was being tidied');
-    const at = Date.now();
-    const notes = texts.map((text): MemoryNote => ({ id: crypto.randomUUID(), text, source: 'merge', at }));
-    await saveMemory({ ...memory, notes });
+    const at = newNoteTime(memory.notes);
+    const manual = memory.notes.filter((n) => n.source === 'manual');
+    const merged = texts.map((text): MemoryNote => ({ id: crypto.randomUUID(), text, source: 'style', at }));
+    await saveMemory({ ...memory, notes: [...manual, ...merged] });
     const entry: RememberedEntry = {
-      text: `Memory tidied: ${memory.notes.length} notes merged`,
+      text: `Memory tidied: ${memory.notes.length - manual.length} style notes merged`,
       undo: { kind: 'merge', previousNotes: memory.notes },
       undoId: crypto.randomUUID(),
       at,

@@ -196,15 +196,45 @@ describe('memory storage', () => {
   });
 
   it('applyMerge rejects when the notes changed since the merge was asked for', async () => {
-    const first = await addNote('one', 'manual');
-    await addNote('two', 'manual');
+    const first = await addNote('one', 'style');
+    await addNote('two', 'style');
     const stale = [first];
     await expect(applyMerge(['merged'], stale)).rejects.toThrow('changed');
     expect((await getMemory()).notes).toHaveLength(2);
   });
 
+  it('applyMerge replaces only the style notes and stamps the merged ones with the entry time', async () => {
+    const fact = await addNote('fact', 'manual');
+    const one = await addNote('one', 'style');
+    const two = await addNote('two', 'style');
+    const entry = await applyMerge(['merged'], [fact, one, two]);
+    const notes = (await getMemory()).notes;
+    expect(notes).toEqual([fact, { id: expect.any(String), text: 'merged', source: 'style', at: entry.at }]);
+    expect(entry.text).toBe('Memory tidied: 2 style notes merged');
+    expect(entry.undo).toEqual({ kind: 'merge', previousNotes: [fact, one, two] });
+    await undoRemembered(entry.undoId);
+    expect((await getMemory()).notes).toEqual([fact, one, two]);
+  });
+
+  it('a manual note stamped later than now is kept once when a merge is undone', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      const notes: MemoryNote[] = [
+        { id: 's1', text: 'one', source: 'style', at: 1 },
+        { id: 's2', text: 'two', source: 'style', at: 2 },
+        { id: 'm', text: 'fact', source: 'manual', at: 5000 },
+      ];
+      await fakeBrowser.storage.local.set({ memory: { notes, answers: [] } });
+      const entry = await applyMerge(['merged'], notes);
+      await undoRemembered(entry.undoId);
+      expect((await getMemory()).notes).toEqual(notes);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('a note added after a merge survives undoing the merge', async () => {
-    const old = await addNote('one', 'manual');
+    const old = await addNote('one', 'style');
     const entry = await applyMerge(['merged'], [old]);
     const added = await addNote('after', 'manual');
     expect(added.at).toBeGreaterThan(entry.at);
