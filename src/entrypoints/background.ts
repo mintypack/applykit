@@ -2,6 +2,7 @@ import { importProfileFromTex } from '@/lib/profile/importTex';
 import { listen, sendToFrame } from '@/lib/messaging';
 import { LlmError, testConnection } from '@/lib/llm/client';
 import { makeDraft } from '@/lib/answers/draft';
+import { learnStyleNote, mergeNotes } from '@/lib/answers/styleNote';
 import { appendAnswerLog } from '@/lib/storage/answerLog';
 import { mapWithLlm } from '@/lib/autofill/mapping';
 import { runInTab } from '@/lib/autofill/dispatch';
@@ -11,11 +12,15 @@ import { collapseWhitespace, looksLikePosting, MAX_POSTING_LENGTH } from '@/lib/
 import { detectSource } from '@/lib/autofill/source';
 import {
   addNote,
+  applyMerge,
+  checkLength,
   deleteAnswer,
   deleteNote,
   dismissRemembered,
   getMemory,
   learnAnswer,
+  learnNote,
+  MAX_NOTES,
   undoRemembered,
   updateAnswer,
   updateNote,
@@ -25,7 +30,7 @@ import { addResume, getDefaultResume, getResumePdfWire } from '@/lib/storage/res
 import { getSettings } from '@/lib/storage/settings';
 import { keepAlive } from '@/lib/keepAlive';
 import type { Browser } from 'wxt/browser';
-import type { AutofillReport, CheckItem, FilledField, Framed, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
+import type { AutofillReport, CheckItem, FilledField, Framed, MemoryNote, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
 
 declare global {
   // Set only in e2e builds
@@ -142,6 +147,29 @@ async function pastePosting(tabId: number, pasted: string): Promise<Posting> {
   return posting;
 }
 
+// Merges the notes when memory is full; true when there is room for one more note afterwards
+async function makeRoomForNote(): Promise<boolean> {
+  const { notes } = await getMemory();
+  if (notes.length < MAX_NOTES) return true;
+  const merged = await mergeNotes(await getSettings(), notes);
+  if (merged === notes) return false;
+  await applyMerge(merged, notes);
+  return merged.length < MAX_NOTES;
+}
+
+// Asks the model what an edited draft says about the owner's style and remembers it
+async function learnStyle(draft: string, edited: string): Promise<void> {
+  const note = await learnStyleNote(await getSettings(), draft, edited);
+  if (note === null || !(await makeRoomForNote())) return;
+  await learnNote(note, 'style');
+}
+
+async function addManualNote(text: string, source: MemoryNote['source']): Promise<void> {
+  checkLength(text);
+  if (!(await makeRoomForNote())) throw new Error(MEMORY_FULL_MESSAGE);
+  await addNote(text, source);
+}
+
 // Fills one field with text the panel sends and, once it is in the page, records the answer in the log
 async function insertDraft(payload: MessageMap['draft:insert'][0]): Promise<Reply<'draft:insert'>> {
   const { tabId, frameId, id, question, text } = payload;
@@ -149,6 +177,9 @@ async function insertDraft(payload: MessageMap['draft:insert'][0]): Promise<Repl
   if (!outcome.ok) return { ok: false, message: outcome.reason };
   const url = (await tabUrl(tabId)) ?? '';
   await appendAnswerLog({ question, answer: text, url, at: Date.now() }).catch((error: unknown) => logFailure('could not log the answer', error));
+  if (text !== payload.draft) {
+    learnStyle(payload.draft, text).catch((error: unknown) => logFailure('could not learn a style note', error));
+  }
   return { ok: true };
 }
 
@@ -227,6 +258,8 @@ function handleLearn(payload: MessageMap['memory:learnAnswer'][0], sender: Brows
   });
 }
 
+const MEMORY_FULL_MESSAGE = 'Memory is full. Delete a note first.';
+
 function logFailure(context: string, error: unknown): void {
   console.error(`Applykit: ${context}`, error instanceof LlmError ? error.message : error);
 }
@@ -280,7 +313,7 @@ export default defineBackground(() => {
           return { ok: false, message: error instanceof Error ? error.message : String(error) };
         }
       },
-      'memory:addNote': ({ text, source }) => memoryWrite(() => addNote(text, source)),
+      'memory:addNote': ({ text, source }) => memoryWrite(() => addManualNote(text, source)),
       'memory:updateNote': ({ id, text }) => memoryWrite(() => updateNote(id, text)),
       'memory:deleteNote': ({ id }) => memoryWrite(() => deleteNote(id)),
       'memory:saveAnswer': ({ id, answer }) => memoryWrite(() => updateAnswer(id, answer)),

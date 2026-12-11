@@ -4,7 +4,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { browser, type Browser } from 'wxt/browser';
 import background from '../../../src/entrypoints/background';
 import { keepAlive } from '../../../src/lib/keepAlive';
-import { chatText, LlmError, testConnection } from '../../../src/lib/llm/client';
+import { chatJson, chatText, LlmError, testConnection } from '../../../src/lib/llm/client';
 import { importProfileFromTex } from '../../../src/lib/profile/importTex';
 import type { AutofillReport, PrepareResult } from '../../../src/lib/types';
 
@@ -13,6 +13,7 @@ vi.mock('../../../src/lib/llm/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/lib/llm/client')>()),
   testConnection: vi.fn(),
   chatText: vi.fn(),
+  chatJson: vi.fn(),
 }));
 vi.mock('../../../src/lib/profile/importTex', () => ({ importProfileFromTex: vi.fn() }));
 
@@ -624,3 +625,80 @@ describe('drafts', () => {
     expect((await browser.storage.local.get('answerLog')).answerLog).toBeUndefined();
   });
 });
+
+describe('style notes and merging', () => {
+  const URL_FORM = 'https://jobs.example.com/apply';
+  const full = () => Array.from({ length: 300 }, (_, i) => ({ id: `n${i}`, text: `note ${i}`, source: 'manual', at: i + 1 }));
+  const readNotes = async () =>
+    ((await fakeBrowser.storage.local.get('memory')).memory as { notes: { text: string; source: string; at: number }[] } | undefined)?.notes ?? [];
+
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+    vi.mocked(chatText).mockReset();
+    vi.mocked(chatJson).mockReset();
+  });
+
+  it('insert replies before the style note call finishes', async () => {
+    const tab = await browser.tabs.create({ url: URL_FORM });
+    let finish: (text: string) => void = () => undefined;
+    vi.mocked(chatText).mockReturnValue(new Promise<string>((resolve) => (finish = resolve)));
+    const listener = startBackground(async () => ({ ok: true }));
+    const reply = await call(listener, {
+      type: 'draft:insert',
+      tabId: tab.id,
+      frameId: 0,
+      id: 'af-1',
+      question: 'Why us?',
+      text: 'I used Kafka.',
+      draft: 'I leveraged Kafka.',
+    });
+    expect(reply).toEqual({ ok: true });
+    await vi.waitFor(() => expect(chatText).toHaveBeenCalled());
+    expect(await readNotes()).toEqual([]);
+    finish('Avoid the word "leveraged".');
+    await vi.waitFor(async () => expect((await readNotes()).map((n) => n.text)).toEqual(['Avoid the word "leveraged".']));
+    expect((await readNotes())[0]?.source).toBe('style');
+    const remembered = (await fakeBrowser.storage.session.get('remembered')).remembered as { undo: { kind: string } }[];
+    expect(remembered.map((e) => e.undo.kind)).toEqual(['note']);
+  });
+
+  it('addNote at the cap merges then adds', async () => {
+    await fakeBrowser.storage.local.set({ memory: { notes: full(), answers: [] } });
+    vi.mocked(chatJson).mockResolvedValue({ notes: Array.from({ length: 100 }, (_, i) => `merged ${i}`) });
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'memory:addNote', text: 'fresh', source: 'manual' })).toEqual({ ok: true });
+    const notes = await readNotes();
+    expect(notes).toHaveLength(101);
+    expect(notes.at(-1)?.text).toBe('fresh');
+    expect(notes[0]?.source).toBe('merge');
+    const remembered = (await fakeBrowser.storage.session.get('remembered')).remembered as { text: string; undo: { kind: string } }[];
+    expect(remembered).toHaveLength(1);
+    expect(remembered[0]).toMatchObject({ text: 'Memory tidied: 300 notes merged', undo: { kind: 'merge' } });
+  });
+
+  it('a rejected merge replies Memory is full. Delete a note first.', async () => {
+    await fakeBrowser.storage.local.set({ memory: { notes: full(), answers: [] } });
+    vi.mocked(chatJson).mockResolvedValue({ notes: full().map((n) => n.text) });
+    const listener = startBackground(async () => null);
+    expect(await call(listener, { type: 'memory:addNote', text: 'fresh', source: 'manual' })).toEqual({
+      ok: false,
+      message: 'Memory is full. Delete a note first.',
+    });
+    expect(await readNotes()).toHaveLength(300);
+  });
+
+  it('undo of a merge restores the old notes', async () => {
+    await fakeBrowser.storage.local.set({ memory: { notes: full(), answers: [] } });
+    vi.mocked(chatJson).mockResolvedValue({ notes: Array.from({ length: 100 }, (_, i) => `merged ${i}`) });
+    const listener = startBackground(async () => null);
+    await call(listener, { type: 'memory:addNote', text: 'fresh', source: 'manual' });
+    const remembered = (await fakeBrowser.storage.session.get('remembered')).remembered as { undoId: string }[];
+    await call(listener, { type: 'memory:undo', undoId: remembered[0]?.undoId });
+    const notes = await readNotes();
+    expect(notes).toHaveLength(301);
+    expect(notes[0]?.text).toBe('note 0');
+    expect(notes.at(-1)?.text).toBe('fresh');
+  });
+});
+

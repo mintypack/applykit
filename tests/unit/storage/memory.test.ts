@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import {
   addNote,
+  applyMerge,
   deleteAnswer,
   deleteNote,
   getMemory,
@@ -192,5 +193,20 @@ describe('memory storage', () => {
     const memory = await getMemory();
     expect(memory.answers).toHaveLength(0);
     expect(memory.notes.map((n) => n.text)).toEqual(['two']);
+  });
+
+  it('applyMerge rejects when the notes changed since the merge was asked for', async () => {
+    const first = await addNote('one', 'manual');
+    await addNote('two', 'manual');
+    const stale = [first];
+    await expect(applyMerge([{ ...first, text: 'merged' }], stale)).rejects.toThrow('changed');
+    expect((await getMemory()).notes).toHaveLength(2);
+  });
+
+  it('a note added after a merge survives undoing the merge', async () => {
+    const old = await addNote('one', 'manual');
+    const entry = await applyMerge([{ ...old, text: 'merged' }], [old]);
+    const added = await addNote('after', 'manual');
+    expect(added.at).toBeGreaterThan(entry.at);
   });
 });

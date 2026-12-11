@@ -33,8 +33,13 @@ export async function getRemembered(): Promise<RememberedEntry[]> {
   return ((await browser.storage.session.get(REMEMBERED_KEY))[REMEMBERED_KEY] as RememberedEntry[] | undefined) ?? [];
 }
 
-function checkLength(text: string): void {
+export function checkLength(text: string): void {
   if (text.length > MAX_NOTE_LENGTH) throw new Error(`A note can be at most ${MAX_NOTE_LENGTH} characters`);
+}
+
+// A time later than every stored note, so a note added right after a merge is never mistaken for one the merge made
+function newNoteTime(notes: MemoryNote[]): number {
+  return Math.max(Date.now(), ...notes.map((n) => n.at + 1));
 }
 
 export function addNote(text: string, source: MemoryNote['source']): Promise<MemoryNote> {
@@ -42,9 +47,44 @@ export function addNote(text: string, source: MemoryNote['source']): Promise<Mem
     checkLength(text);
     const memory = await getMemory();
     if (memory.notes.length >= MAX_NOTES) throw new Error(MEMORY_FULL);
-    const note: MemoryNote = { id: crypto.randomUUID(), text, source, at: Date.now() };
+    const note: MemoryNote = { id: crypto.randomUUID(), text, source, at: newNoteTime(memory.notes) };
     await saveMemory({ ...memory, notes: [...memory.notes, note] });
     return note;
+  });
+}
+
+// Adds a note and its remembered entry in one write job, both stamped with the note's time
+export function learnNote(text: string, source: MemoryNote['source']): Promise<RememberedEntry> {
+  return serialised(async () => {
+    checkLength(text);
+    const memory = await getMemory();
+    if (memory.notes.length >= MAX_NOTES) throw new Error(MEMORY_FULL);
+    const note: MemoryNote = { id: crypto.randomUUID(), text, source, at: newNoteTime(memory.notes) };
+    await saveMemory({ ...memory, notes: [...memory.notes, note] });
+    const entry: RememberedEntry = { text: `Remembered: ${text}`, undo: { kind: 'note', id: note.id }, undoId: crypto.randomUUID(), at: note.at };
+    await appendRemembered(entry);
+    return entry;
+  });
+}
+
+// Replaces the notes with merged ones and records the merge in one write job, so merged notes are never newer than the entry.
+// Rejects when the notes changed since the merge was asked for.
+export function applyMerge(merged: MemoryNote[], basedOn: MemoryNote[]): Promise<RememberedEntry> {
+  return serialised(async () => {
+    const memory = await getMemory();
+    const unchanged = memory.notes.length === basedOn.length && memory.notes.every((n, i) => n.id === basedOn[i]?.id && n.text === basedOn[i]?.text);
+    if (!unchanged) throw new Error('Memory changed while it was being tidied');
+    const at = Date.now();
+    const notes = merged.map((n): MemoryNote => ({ ...n, source: 'merge', at }));
+    await saveMemory({ ...memory, notes });
+    const entry: RememberedEntry = {
+      text: `Memory tidied: ${memory.notes.length} notes merged`,
+      undo: { kind: 'merge', previousNotes: memory.notes },
+      undoId: crypto.randomUUID(),
+      at,
+    };
+    await appendRemembered(entry);
+    return entry;
   });
 }
 
