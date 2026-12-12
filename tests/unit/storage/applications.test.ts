@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   attachAnswer,
   deleteApplication,
-  getApplication,
   listApplications,
   notifyApplicationsChanged,
   onApplicationsChanged,
@@ -11,6 +10,10 @@ import {
   saveApplications,
 } from '../../../src/lib/storage/applications';
 import { newApplication } from '../../../src/lib/tracker/status';
+
+async function storedAnswers(id: string) {
+  return (await listApplications()).find((app) => app.id === id)?.answers;
+}
 
 const channels: BroadcastChannel[] = [];
 const unsubscribers: Array<() => void> = [];
@@ -55,7 +58,7 @@ describe('application store', () => {
     const app = newApplication({ title: 'A', company: 'C' }, '2026-12-01');
     const saved = await saveApplication({ ...app, updatedAt: 0 });
     expect(saved.updatedAt).toBeGreaterThan(0);
-    expect(await getApplication(app.id)).toEqual(saved);
+    expect(await listApplications()).toEqual([saved]);
   });
 
   it('saveApplications writes all in one go and broadcasts once', async () => {
@@ -81,10 +84,6 @@ describe('application store', () => {
     expect(heard).toEqual(['restored']);
   });
 
-  it('getApplication returns null for an unknown id', async () => {
-    expect(await getApplication('nope')).toBeNull();
-  });
-
   it('attachAnswer appends to the matching application only', async () => {
     const posting = 'https://jobs.lever.co/acme/123';
     const matching = newApplication({ title: 'A', company: 'C', postingUrl: posting });
@@ -93,9 +92,9 @@ describe('application store', () => {
     const answer = { question: 'Why us?', answer: 'Payments.', at: 7 };
 
     expect(await attachAnswer(`${posting}/apply`, answer)).toBe(true);
-    expect((await getApplication(matching.id))?.answers).toEqual([answer]);
-    expect((await getApplication(other.id))?.answers).toEqual([]);
+    expect(await storedAnswers(matching.id)).toEqual([answer]);
+    expect(await storedAnswers(other.id)).toEqual([]);
     expect(await attachAnswer('https://elsewhere.example.com/jobs/1', answer)).toBe(false);
-    expect((await getApplication(matching.id))?.answers).toEqual([answer]);
+    expect(await storedAnswers(matching.id)).toEqual([answer]);
   });
 });

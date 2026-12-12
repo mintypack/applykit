@@ -24,11 +24,6 @@ export async function listApplications(): Promise<Application[]> {
   return all.sort((a, b) => b.statusDate.localeCompare(a.statusDate) || b.updatedAt - a.updatedAt);
 }
 
-export async function getApplication(id: string): Promise<Application | null> {
-  const found: Application | undefined = await withDb((db) => db.get(STORES.applications, id));
-  return found ?? null;
-}
-
 export async function saveApplication(app: Application): Promise<Application> {
   const stored = { ...app, updatedAt: Date.now() };
   await withDb((db) => db.put(STORES.applications, stored));

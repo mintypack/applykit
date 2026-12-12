@@ -6,7 +6,7 @@ import background from '../../../src/entrypoints/background';
 import { keepAlive } from '../../../src/lib/keepAlive';
 import { chatJson, chatText, LlmError, testConnection } from '../../../src/lib/llm/client';
 import { importProfileFromTex } from '../../../src/lib/profile/importTex';
-import { getApplication, saveApplications } from '../../../src/lib/storage/applications';
+import { listApplications, saveApplications } from '../../../src/lib/storage/applications';
 import { newApplication } from '../../../src/lib/tracker/status';
 import type { AutofillReport, PrepareResult } from '../../../src/lib/types';
 
@@ -741,9 +741,9 @@ describe('drafts', () => {
     });
     expect(reply).toEqual({ ok: true });
     const log = (await browser.storage.local.get('answerLog')).answerLog as { at: number }[];
-    const answers = (await getApplication(tracked.id))?.answers;
+    const answers = (await listApplications()).find((app) => app.id === tracked.id)?.answers;
     expect(answers).toEqual([{ question: 'Why us?', answer: 'Because payments.', at: log[0]?.at }]);
-    expect((await getApplication(other.id))?.answers).toEqual([]);
+    expect((await listApplications()).find((app) => app.id === other.id)?.answers).toEqual([]);
   });
 
   it('a failed insert replies with the reason and logs nothing', async () => {

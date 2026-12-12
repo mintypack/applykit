@@ -12,7 +12,7 @@ function summary(plan: ImportPlan): string[] {
   return lines;
 }
 
-export function CsvActions({ onImported }: { onImported?: (plan: ImportPlan) => void }) {
+export function CsvActions() {
   const [lines, setLines] = useState<string[]>([]);
   const [problem, setProblem] = useState('');
 
@@ -22,7 +22,6 @@ export function CsvActions({ onImported }: { onImported?: (plan: ImportPlan) => 
     try {
       const plan = await importSimplify(await file.text());
       setLines(summary(plan));
-      onImported?.(plan);
     } catch (error) {
       setProblem(messageOf(error));
     }

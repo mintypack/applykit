@@ -7,15 +7,10 @@ import { messageOf } from '../errors';
 export function useApplications(): {
   apps: Application[];
   error: string;
-  reload: () => Promise<void>;
   save: (app: Application) => Promise<void>;
 } {
   const [apps, setApps] = useState<Application[]>([]);
   const [error, setError] = useState('');
-
-  const reload = useCallback(async () => {
-    setApps(await listApplications());
-  }, []);
 
   // Every write posts a broadcast, so the writing view re-reads through the same path
   const save = useCallback(async (app: Application) => {
@@ -43,7 +38,7 @@ export function useApplications(): {
     };
   }, []);
 
-  return { apps, error, reload, save };
+  return { apps, error, save };
 }
 
 export function filterApplications(
