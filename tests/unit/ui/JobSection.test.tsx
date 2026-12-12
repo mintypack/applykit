@@ -244,4 +244,13 @@ describe('JobSection', () => {
     expect(savePosting.disabled).toBe(true);
     expect(saveApplied.disabled).toBe(true);
   });
+
+  it('shows why the saved jobs could not load', async () => {
+    vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('Close other Applykit tabs and try again');
+    });
+    render(<JobSection {...props()} />);
+    expect(await screen.findByText("Couldn't load your jobs: Close other Applykit tabs and try again")).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save as applied' }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

@@ -4,6 +4,7 @@ import { filterApplications, useApplications } from '@/lib/tracker/useApplicatio
 import { ACTIVE_STATUSES, STATUSES, formatShortDate, setStatus, statusClass } from '@/lib/tracker/status';
 import type { ActiveStatus, Application, Status } from '@/lib/types';
 import { CsvActions } from './CsvActions';
+import { messageOf } from '@/lib/errors';
 
 type Filter = 'All' | ActiveStatus | 'Closed';
 
@@ -63,6 +64,7 @@ function TrackerRow({ app, save }: { app: Application; save: (app: Application) 
 
 export function TrackerTab() {
   const { apps, error, save } = useApplications();
+  const [saveError, setSaveError] = useState('');
   const [query, setQuery] = useState('');
   const [chosen, setFilter] = useState<Filter>('All');
   const [shown, setShown] = useState(PAGE);
@@ -72,6 +74,15 @@ export function TrackerTab() {
   ) as Filter[];
   const filter = filters.includes(chosen) ? chosen : 'All';
   const visible = filterApplications(apps, query, filter);
+
+  const saveRow = async (app: Application) => {
+    try {
+      await save(app);
+      setSaveError('');
+    } catch (failure) {
+      setSaveError(`Couldn't save the status: ${messageOf(failure)}`);
+    }
+  };
 
   return (
     <section className="section">
@@ -106,9 +117,10 @@ export function TrackerTab() {
         })}
       </div>
       {error && <p className="status bad">{error}</p>}
+      {saveError && <p className="status bad">{saveError}</p>}
       <ul className="list tracker-list">
         {visible.slice(0, shown).map((app) => (
-          <TrackerRow key={app.id} app={app} save={save} />
+          <TrackerRow key={app.id} app={app} save={saveRow} />
         ))}
       </ul>
       {visible.length > shown && (

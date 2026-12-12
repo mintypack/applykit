@@ -72,6 +72,17 @@ describe('TrackerTab', () => {
     });
   });
 
+  it('shows a status change that could not be saved', async () => {
+    await saveApplication(app('Engineer', 'Acme'));
+    render(<TrackerTab />);
+    fireEvent.click(await screen.findByText('Engineer'));
+    vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('Close other Applykit tabs and try again');
+    });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Screening' } });
+    expect(await screen.findByText("Couldn't save the status: Close other Applykit tabs and try again")).toBeTruthy();
+  });
+
   it('expanded row links to the posting', async () => {
     await saveApplications([
       { ...app('With', 'Acme'), applicationUrl: 'https://acme.example/apply', resume: { resumeId: 'r', name: 'Backend', score: 82 } },

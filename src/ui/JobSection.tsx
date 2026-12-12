@@ -67,13 +67,21 @@ export function JobSection({ tabId, tabUrl, posting, keywords, resume, score }: 
   const [saving, setSaving] = useState(false);
   const [applied, setApplied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [loadProblem, setLoadProblem] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
     const load = () =>
-      void listApplications().then((all) => {
-        if (alive) setApps(all);
-      });
+      void listApplications().then(
+        (all) => {
+          if (!alive) return;
+          setApps(all);
+          setLoadProblem(null);
+        },
+        (error: unknown) => {
+          if (alive) setLoadProblem(`Couldn't load your jobs: ${messageOf(error)}`);
+        },
+      );
     load();
     const unsubscribe = onApplicationsChanged(load);
     return () => {
@@ -217,6 +225,7 @@ export function JobSection({ tabId, tabUrl, posting, keywords, resume, score }: 
         </button>
       </div>
       {applied && <p className="status ok">Saved as applied</p>}
+      {loadProblem && <p className="status bad">{loadProblem}</p>}
       {problem && <p className="status bad">{problem}</p>}
     </section>
   );
