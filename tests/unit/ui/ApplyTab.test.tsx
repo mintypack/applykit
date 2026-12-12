@@ -43,6 +43,7 @@ describe('ApplyTab', () => {
   });
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -296,12 +297,15 @@ describe('ApplyTab', () => {
       const sendSpy = vi.spyOn(messaging, 'send').mockResolvedValue(null);
       render(<ApplyTab />);
       await screen.findByRole('button', { name: 'Autofill this page' });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
       await fakeBrowser.tabs.onUpdated.trigger(tabId, { status: 'complete' }, { id: tabId } as Browser.tabs.Tab);
       await fakeBrowser.tabs.onUpdated.trigger(tabId, { url: 'https://jobs.example.com/apply' }, { id: tabId } as Browser.tabs.Tab);
       await fakeBrowser.tabs.onUpdated.trigger(tabId + 1, { status: 'complete' }, { id: tabId + 1 } as Browser.tabs.Tab);
+      await vi.advanceTimersByTimeAsync(999);
       expect(sendSpy).not.toHaveBeenCalled();
-      await waitFor(() => expect(sendSpy).toHaveBeenCalledWith('posting:capture', { tabId, force: false }), { timeout: 3000 });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sendSpy).toHaveBeenCalledWith('posting:capture', { tabId, force: false });
       expect(sendSpy.mock.calls.filter(([type]) => type === 'posting:capture')).toHaveLength(1);
     });
 

@@ -11,6 +11,7 @@ vi.mock('../../../src/lib/llm/client', async (importOriginal) => ({
 const ANSWER = { title: 'Dev', company: 'Acme', location: 'Remote', high: [{ term: 'Go', variants: [] }], low: [] };
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   fakeBrowser.reset();
   vi.mocked(chatJson).mockReset();
   vi.mocked(chatJson).mockResolvedValue(ANSWER);
@@ -65,6 +66,9 @@ describe('keywordsForPosting', () => {
   });
 
   it('different text is a different entry', async () => {
+    await keywordsForPosting({ title: 'Dev', text: 'one' });
+    await keywordsForPosting({ title: 'Dev', text: 'two' });
+    expect(chatJson).toHaveBeenCalledTimes(2);
     await keywordsForPosting({ title: 'Dev', text: 'one' });
     await keywordsForPosting({ title: 'Dev', text: 'two' });
     expect(chatJson).toHaveBeenCalledTimes(2);
