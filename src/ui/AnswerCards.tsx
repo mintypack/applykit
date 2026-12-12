@@ -4,6 +4,7 @@ import { FIELD_NOT_FOUND } from '@/lib/autofill/notFound';
 import { send } from '@/lib/messaging';
 import { draftRequestKey, type DraftRequest } from '@/lib/draftRequest';
 import type { DraftReply, ErrorLine, Framed, Posting, QuestionItem } from '@/lib/types';
+import { messageOf } from '@/lib/errors';
 
 const SHORTER_NOTE = 'Make it shorter, about half as long';
 const NO_POSTING = 'No posting captured, so drafts use only your profile and master.';
@@ -29,10 +30,6 @@ function entryKey(item: { frameId: number; id: string }): string {
 // Stable element id, so other parts of the panel can find a card
 export function cardId(frameId: number, id: string): string {
   return `answer-${frameId}-${id}`;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 interface CardProps {

@@ -5,6 +5,7 @@ import { DataSection } from './DataSection';
 import { MemorySection } from './MemorySection';
 import { getSettings, saveSettings, SETTINGS_KEY } from '@/lib/storage/settings';
 import type { Effort, Settings, TaskGroup, TestResult } from '@/lib/types';
+import { messageOf } from '@/lib/errors';
 
 const EFFORTS: Effort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -53,7 +54,7 @@ export function SettingsTab() {
       await write(settings);
       setResult(await send('llm:test', {}));
     } catch (error) {
-      setResult({ ok: false, message: error instanceof Error ? error.message : String(error) });
+      setResult({ ok: false, message: messageOf(error) });
     } finally {
       setTesting(false);
     }

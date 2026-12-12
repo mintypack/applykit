@@ -37,6 +37,7 @@ import { keepAlive } from '@/lib/keepAlive';
 import { draftRequestKey, type DraftRequest } from '@/lib/draftRequest';
 import type { Browser } from 'wxt/browser';
 import type { AutofillReport, CheckItem, FilledField, Framed, KeywordsReply, Memory, MemoryNote, MemoryReply, MessageMap, MsgType, Posting, Reply } from '@/lib/types';
+import { messageOf } from '@/lib/errors';
 
 declare global {
   // Set only in e2e builds
@@ -342,7 +343,7 @@ async function memoryWrite(write: () => Promise<unknown>): Promise<MemoryReply> 
     await write();
     return { ok: true };
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    return { ok: false, message: messageOf(error) };
   }
 }
 
@@ -372,7 +373,7 @@ export default defineBackground(() => {
         try {
           return { ok: true, profile: await keepAlive(importProfileFromTex(await getSettings(), tex)) };
         } catch (error) {
-          return { ok: false, message: error instanceof Error ? error.message : String(error) };
+          return { ok: false, message: messageOf(error) };
         }
       },
       'memory:addNote': ({ text, source }) => memoryWrite(() => addManualNote(text, source)),

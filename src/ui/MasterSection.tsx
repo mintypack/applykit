@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { detex } from '@/lib/profile/detex';
 import { DRAFT_LIMIT, getMaster, MASTER_KEY, saveMaster } from '@/lib/storage/master';
 import { getDefaultResume } from '@/lib/storage/resumes';
+import { messageOf } from '@/lib/errors';
 
 const SAVE_DELAY_MS = 800;
 
@@ -49,7 +50,7 @@ export function MasterSection() {
       setSaved(true);
     } catch (error) {
       setSaved(false);
-      setFailure(`Could not save: ${error instanceof Error ? error.message : String(error)}`);
+      setFailure(`Could not save: ${messageOf(error)}`);
     }
   };
 

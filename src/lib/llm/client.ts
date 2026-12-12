@@ -1,5 +1,6 @@
 import type { Settings, TaskGroup, TestResult } from '../types';
 import { parseJsonLoose } from './parse';
+import { messageOf } from '../errors';
 
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
 
@@ -68,7 +69,7 @@ async function post(settings: Settings, group: TaskGroup, messages: ChatMessage[
     response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (error) {
     if (isTimeout(error)) throw new LlmError(TIMEOUT_MESSAGE);
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = messageOf(error);
     throw new LlmError(`Could not reach ${settings.baseUrl}: ${reason}`, { hint: local ? OLLAMA_HINT : undefined });
   }
   try {
@@ -121,6 +122,6 @@ export async function testConnection(settings: Settings): Promise<TestResult> {
     return { ok: true, model: settings.model };
   } catch (error) {
     if (error instanceof LlmError) return { ok: false, message: error.message, hint: error.hint };
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    return { ok: false, message: messageOf(error) };
   }
 }

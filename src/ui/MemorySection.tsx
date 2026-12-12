@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { send } from '@/lib/messaging';
 import { getMemory, MAX_NOTE_LENGTH } from '@/lib/storage/memory';
 import type { Memory, MemoryReply, Msg } from '@/lib/types';
+import { messageOf } from '@/lib/errors';
 
 interface Editing {
   id: string;
@@ -34,7 +35,7 @@ export function MemorySection() {
       setMessage(reply.ok ? '' : reply.message);
       return reply.ok;
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      setMessage(messageOf(error));
       return false;
     }
   };

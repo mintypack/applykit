@@ -11,6 +11,7 @@ import { SettingsTab } from '../SettingsTab';
 import { Board } from './Board';
 import { CardDrawer } from './CardDrawer';
 import { Table } from './Table';
+import { messageOf } from '@/lib/errors';
 
 const PAGES = [
   { id: 'tracker', label: 'Tracker' },
@@ -21,10 +22,6 @@ const PAGES = [
 
 type PageId = (typeof PAGES)[number]['id'];
 type View = 'Board' | 'Table';
-
-function messageOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 export function FullPage() {
   const { apps, error, save } = useApplications();

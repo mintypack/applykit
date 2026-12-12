@@ -3,6 +3,7 @@ import { send } from '@/lib/messaging';
 import { matchScore } from '@/lib/match/score';
 import { ensureResumeText } from '@/lib/resume/text';
 import type { Keyword, Keywords, MatchScore, Posting, Resume } from '@/lib/types';
+import { messageOf } from '@/lib/errors';
 
 const DISCLAIMER = 'Measures keyword coverage only, not a real ATS pass rate.';
 
@@ -23,10 +24,6 @@ interface Props {
   onBest: (resumeId: string) => void;
   onKeywords: (keywords: Keywords | null) => void;
   onScores: (scores: Record<string, MatchScore | null>) => void;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 // The best-scoring resume with a PDF; the default wins a tie, then the list order

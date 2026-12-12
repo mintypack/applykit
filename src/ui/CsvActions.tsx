@@ -3,6 +3,7 @@ import { downloadFile } from '@/lib/tracker/download';
 import { applicationsToCsv, importSimplify, type ImportPlan } from '@/lib/tracker/simplify';
 import { listApplications } from '@/lib/storage/applications';
 import { todayIso } from '@/lib/tracker/status';
+import { messageOf } from '@/lib/errors';
 
 function summary(plan: ImportPlan): string[] {
   const counts = `Added ${plan.add.length}, updated ${plan.update.length}, unchanged ${plan.unchanged}`;
@@ -23,7 +24,7 @@ export function CsvActions({ onImported }: { onImported?: (plan: ImportPlan) => 
       setLines(summary(plan));
       onImported?.(plan);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
+      setProblem(messageOf(error));
     }
   };
 
@@ -32,7 +33,7 @@ export function CsvActions({ onImported }: { onImported?: (plan: ImportPlan) => 
     try {
       downloadFile(`applykit-jobs-${todayIso()}.csv`, 'text/csv', applicationsToCsv(await listApplications()));
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
+      setProblem(messageOf(error));
     }
   };
 

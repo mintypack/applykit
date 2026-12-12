@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { listApplications, onApplicationsChanged, saveApplication } from '../storage/applications';
 import type { ActiveStatus, Application } from '../types';
 import { CLOSED_STATUSES } from './status';
+import { messageOf } from '../errors';
 
 export function useApplications(): {
   apps: Application[];
@@ -31,7 +32,7 @@ export function useApplications(): {
           setError('');
         },
         (failure: unknown) => {
-          if (alive) setError(failure instanceof Error ? failure.message : String(failure));
+          if (alive) setError(messageOf(failure));
         },
       );
     load();

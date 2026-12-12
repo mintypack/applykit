@@ -8,6 +8,7 @@ import { AnswerCards } from './AnswerCards';
 import { JobSection } from './JobSection';
 import { MatchSection } from './MatchSection';
 import { Remembered } from './Remembered';
+import { messageOf } from '@/lib/errors';
 
 interface PageInfo {
   tabId: number;
@@ -51,10 +52,6 @@ function postingKey(tabId: number): string {
 }
 
 const CAPTURE_DELAY_MS = 1000;
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export function ApplyTab() {
   const [page, setPage] = useState<PageInfo | null>(null);

@@ -2,12 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { ensureResumeText, resumeText, wordCount } from '@/lib/resume/text';
 import { addResume, deleteResume, listResumes, setDefaultResume } from '@/lib/storage/resumes';
 import type { Resume, ResumePdf } from '@/lib/types';
+import { messageOf } from '@/lib/errors';
 
 const NO_TEXT = 'No text found in this PDF. Scoring needs a text PDF or the .tex.';
-
-function messageOf(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 function textSummary(text: string): string {
   if (text === '') return NO_TEXT;

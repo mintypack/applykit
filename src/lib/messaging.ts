@@ -1,5 +1,6 @@
 import { browser, type Browser } from 'wxt/browser';
 import type { MessageMap, Msg, MsgType, Reply } from './types';
+import { messageOf } from './errors';
 
 interface ErrorReply {
   __error: string;
@@ -68,7 +69,7 @@ export function listen(handlers: Handlers, options?: ListenOptions): void {
     }
     handler(msg, sender).then(
       (reply) => sendResponse(reply),
-      (error: unknown) => sendResponse({ __error: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => sendResponse({ __error: messageOf(error) }),
     );
     return true;
   });

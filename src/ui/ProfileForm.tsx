@@ -4,6 +4,7 @@ import { send } from '@/lib/messaging';
 import { isYearMonth } from '@/lib/profile/dates';
 import { getProfile, PROFILE_KEY, saveProfile } from '@/lib/storage/profile';
 import type { EducationEntry, Profile, WorkEntry } from '@/lib/types';
+import { messageOf } from '@/lib/errors';
 
 interface TextFieldProps {
   label: string;
@@ -212,7 +213,7 @@ export function ProfileForm() {
       if (reply.profile.skills?.length) lists.skills = reply.profile.skills;
       if (Object.keys(lists).length > 0) setPending(lists);
     } catch (e) {
-      setImportError(e instanceof Error ? e.message : String(e));
+      setImportError(messageOf(e));
     }
   };
 

@@ -6,6 +6,7 @@ import { listApplications, onApplicationsChanged, saveApplication } from '@/lib/
 import { answersForJob, findJob, jobKey, sourceOf, urlMatches } from '@/lib/tracker/identity';
 import { formatShortDate, newApplication, setStatus } from '@/lib/tracker/status';
 import type { Application, Keywords, MatchScore, Posting, Resume } from '@/lib/types';
+import { messageOf } from '@/lib/errors';
 
 interface Props {
   tabId: number;
@@ -23,10 +24,6 @@ const FIELDS: { field: Field; label: string }[] = [
   { field: 'company', label: 'Company' },
   { field: 'location', label: 'Location' },
 ];
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function sameKey(a: string, b: string): boolean {
   const key = jobKey(a);

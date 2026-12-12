@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { send } from '@/lib/messaging';
 import { getRemembered, REMEMBERED_KEY } from '@/lib/storage/memory';
 import type { RememberedEntry } from '@/lib/types';
+import { messageOf } from '@/lib/errors';
 
 // What Applykit saved on its own, each with Undo and Dismiss; entries stay until the owner acts
 export function Remembered() {
@@ -25,7 +26,7 @@ export function Remembered() {
       await send(type, { undoId });
       setMessage('');
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      setMessage(messageOf(error));
     }
     await refresh();
   };

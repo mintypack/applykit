@@ -4,6 +4,7 @@ import { getSettings } from '@/lib/storage/settings';
 import { downloadFile } from '@/lib/tracker/download';
 import { formatShortDate, todayIso } from '@/lib/tracker/status';
 import { CsvActions } from './CsvActions';
+import { messageOf } from '@/lib/errors';
 
 function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -27,7 +28,7 @@ export function DataSection() {
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
 
-  const fail = (error: unknown) => setProblem(error instanceof Error ? error.message : String(error));
+  const fail = (error: unknown) => setProblem(messageOf(error));
 
   const download = async () => {
     setProblem('');
