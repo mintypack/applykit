@@ -74,21 +74,84 @@ function readPdf(pdf: unknown): ResumePdf | null | undefined {
   return bytes ? { name: pdf.name, type: pdf.type, bytes } : undefined;
 }
 
+function isStringOrNull(value: unknown): boolean {
+  return value === null || typeof value === 'string';
+}
+
+function isArrayOf(value: unknown, check: (item: unknown) => boolean): boolean {
+  return Array.isArray(value) && value.every(check);
+}
+
 // The resume's id and decoded PDF; null when the resume is damaged
 function readResume(resume: unknown): { id: string; pdf: ResumePdf | null } | null {
-  if (!isRecord(resume) || typeof resume.id !== 'string' || typeof resume.name !== 'string') return null;
+  if (
+    !isRecord(resume) ||
+    typeof resume.id !== 'string' ||
+    typeof resume.name !== 'string' ||
+    typeof resume.isDefault !== 'boolean' ||
+    !isStringOrNull(resume.pdfName) ||
+    !isStringOrNull(resume.tex) ||
+    typeof resume.updatedAt !== 'number' ||
+    (resume.text !== undefined && typeof resume.text !== 'string')
+  ) {
+    return null;
+  }
   const pdf = readPdf(resume.pdf);
   return pdf === undefined ? null : { id: resume.id, pdf };
 }
 
-function isApplication(value: unknown): boolean {
+function isStatusChange(value: unknown): boolean {
+  return isRecord(value) && isStatus(value.status) && typeof value.date === 'string';
+}
+
+function isKeyword(value: unknown): boolean {
+  return isRecord(value) && typeof value.term === 'string' && isArrayOf(value.variants, (variant) => typeof variant === 'string');
+}
+
+function isKeywords(value: unknown): boolean {
   return (
     isRecord(value) &&
-    typeof value.id === 'string' &&
     typeof value.title === 'string' &&
     typeof value.company === 'string' &&
-    typeof value.statusDate === 'string' &&
-    isStatus(value.status)
+    typeof value.location === 'string' &&
+    isArrayOf(value.high, isKeyword) &&
+    isArrayOf(value.low, isKeyword)
+  );
+}
+
+function isPosting(value: unknown): boolean {
+  return isRecord(value) && typeof value.title === 'string' && typeof value.text === 'string';
+}
+
+function isAppliedResume(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.resumeId === 'string' &&
+    typeof value.name === 'string' &&
+    (value.score === null || typeof value.score === 'number')
+  );
+}
+
+function isGivenAnswer(value: unknown): boolean {
+  return isRecord(value) && typeof value.question === 'string' && typeof value.answer === 'string' && typeof value.at === 'number';
+}
+
+function isApplication(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const strings = ['id', 'title', 'company', 'location', 'jobType', 'source', 'postingUrl', 'applicationUrl', 'statusDate', 'notes'];
+  return (
+    strings.every((key) => typeof value[key] === 'string') &&
+    isStatus(value.status) &&
+    isArrayOf(value.history, isStatusChange) &&
+    isStringOrNull(value.appliedDate) &&
+    typeof value.archived === 'boolean' &&
+    isStringOrNull(value.dateArchived) &&
+    (value.posting === null || isPosting(value.posting)) &&
+    (value.keywords === null || isKeywords(value.keywords)) &&
+    (value.resume === null || isAppliedResume(value.resume)) &&
+    isArrayOf(value.answers, isGivenAnswer) &&
+    typeof value.createdAt === 'number' &&
+    typeof value.updatedAt === 'number'
   );
 }
 

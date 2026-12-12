@@ -150,6 +150,44 @@ describe('backup', () => {
       [{ ...good, profile: { ...good.profile, skills: undefined } }, "The backup's profile is damaged"],
       [{ ...good, resumes: [{ ...resume, pdf: { name: 'x.pdf', type: 'application/pdf', base64: '%%%' } }] }, 'Resume 1 in the backup is damaged'],
     ];
+    const brokenJobs: Record<string, unknown>[] = [
+      { location: undefined },
+      { jobType: 3 },
+      { source: null },
+      { postingUrl: undefined },
+      { applicationUrl: undefined },
+      { notes: undefined },
+      { history: undefined },
+      { history: [{ status: 'Pending', date: '2026-12-01' }] },
+      { history: [{ status: 'Saved' }] },
+      { appliedDate: undefined },
+      { appliedDate: 5 },
+      { archived: 'no' },
+      { dateArchived: undefined },
+      { posting: undefined },
+      { posting: { title: 'x' } },
+      { keywords: undefined },
+      { keywords: { title: 'x', company: 'y', location: '', high: [], low: [{ term: 'Go' }] } },
+      { resume: undefined },
+      { resume: { resumeId: 'r', name: 'Main', score: '80' } },
+      { answers: undefined },
+      { answers: [{ question: 'Why?', answer: 'Because' }] },
+      { createdAt: undefined },
+      { updatedAt: '5' },
+    ];
+    for (const broken of brokenJobs) {
+      cases.push([{ ...good, applications: [first, { ...second, ...broken }] }, 'Job 2 in the backup is damaged']);
+    }
+    const brokenResumes: Record<string, unknown>[] = [
+      { isDefault: undefined },
+      { pdfName: undefined },
+      { tex: 5 },
+      { updatedAt: undefined },
+      { text: 5 },
+    ];
+    for (const broken of brokenResumes) {
+      cases.push([{ ...good, resumes: [{ ...resume, ...broken }] }, 'Resume 1 in the backup is damaged']);
+    }
     const before = await snapshot();
     for (const [data, message] of cases) {
       await expect(restoreBackup(data)).rejects.toThrow(new Error(message));
