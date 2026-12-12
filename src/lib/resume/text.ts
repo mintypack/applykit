@@ -15,6 +15,7 @@ export function joinTextItems(items: { str?: string; hasEOL?: boolean }[]): stri
     .trim();
 }
 
+// Reads a PDF's text; '' when pdf.js finds the file broken or password-protected. A failed pdf.js load throws.
 export async function pdfText(bytes: ArrayBuffer): Promise<string> {
   const pdfjs = await import('pdfjs-dist');
   if (!workerSet) {
@@ -33,21 +34,24 @@ export async function pdfText(bytes: ArrayBuffer): Promise<string> {
       pages.push(joinTextItems(content.items.filter((item) => 'str' in item)));
     }
     return pages.join('\n').normalize('NFKC');
+  } catch (error) {
+    if (error instanceof pdfjs.InvalidPDFException || error instanceof pdfjs.PasswordException) return '';
+    throw error;
   } finally {
     await task.destroy();
   }
 }
 
-// A PDF that fails to parse counts as having no text
+// A PDF that pdf.js cannot read counts as having no text
 export async function resumeText(input: { pdf: ArrayBuffer | null; tex: string | null }): Promise<string> {
   if (input.pdf) {
-    const text = (await pdfText(input.pdf).catch(() => '')).trim();
+    const text = (await pdfText(input.pdf)).trim();
     if (text !== '') return text;
   }
   return input.tex ? detex(input.tex).trim() : '';
 }
 
-// Extracts and stores the text the first time; '' is stored too, so it is never retried
+// Extracts and stores the text the first time; '' is stored too, so it is never retried. Nothing is stored when extraction throws.
 export async function ensureResumeText(resume: Resume): Promise<string> {
   if (resume.text !== undefined) return resume.text;
   const pdf = await getResumePdf(resume.id);

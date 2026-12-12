@@ -22,16 +22,18 @@ export function ResumesSection() {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [readErrors, setReadErrors] = useState<Record<string, string>>({});
 
-  // Resumes without stored text get it extracted, and their card updates when it arrives
+  // Resumes without stored text get it extracted, and their card updates when it arrives or shows why it failed
   const refresh = useCallback(async () => {
     const list = await listResumes();
     setResumes(list);
+    setReadErrors({});
     for (const resume of list) {
       if (resume.text !== undefined) continue;
       ensureResumeText(resume).then(
         (text) => setResumes((current) => current.map((r) => (r.id === resume.id ? { ...r, text } : r))),
-        () => undefined,
+        (e: unknown) => setReadErrors((current) => ({ ...current, [resume.id]: `Couldn't read this resume: ${messageOf(e)}` })),
       );
     }
   }, []);
@@ -54,7 +56,8 @@ export function ResumesSection() {
       let pdf: ResumePdf | undefined;
       if (pdfFile) pdf = { name: pdfFile.name, type: pdfFile.type, bytes: await pdfFile.arrayBuffer() };
       const tex = texFile ? await texFile.text() : undefined;
-      const text = await resumeText({ pdf: pdf?.bytes ?? null, tex: tex ?? null });
+      // A failed read leaves the text unset, so the card retries it and shows the problem
+      const text = await resumeText({ pdf: pdf?.bytes ?? null, tex: tex ?? null }).catch(() => undefined);
       await addResume({ name: name.trim(), pdf, tex, text });
       reset();
       await refresh();
@@ -98,6 +101,7 @@ export function ResumesSection() {
           </div>
           <div className="meta">{resume.pdfName ?? 'No PDF'}</div>
           {resume.text !== undefined && <div className="meta">{textSummary(resume.text)}</div>}
+          {readErrors[resume.id] && <p className="status bad">{readErrors[resume.id]}</p>}
           {confirmingId === resume.id ? (
             <div className="confirm">
               <p>Delete this resume? This can't be undone.</p>
