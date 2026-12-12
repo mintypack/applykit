@@ -33,7 +33,7 @@ function choose(file: File) {
   fireEvent.change(screen.getByLabelText('Restore from a backup file'), { target: { files: [file] } });
 }
 
-const DROPPED = 'The API key was not kept because the endpoint changed.';
+const DROPPED = 'The API key will not be kept because the endpoint changed.';
 
 const CONFIRM = `This replaces your profile, resumes, jobs, memory and settings with the backup from ${formatShortDate(todayIso(new Date(EXPORTED_AT)))}. Replace?`;
 

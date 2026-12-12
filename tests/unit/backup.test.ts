@@ -145,6 +145,8 @@ describe('backup', () => {
       [withoutApplications, 'The backup is missing applications'],
       [{ ...good, applications: [first, { ...second, status: 'Pending' }] }, 'Job 2 in the backup is damaged'],
       [{ ...good, settings: null }, "The backup's settings is damaged"],
+      [{ ...good, profile: { ...good.profile, skills: 'Go' } }, "The backup's profile is damaged"],
+      [{ ...good, profile: { ...good.profile, skills: ['Go', 3] } }, "The backup's profile is damaged"],
       [{ ...good, resumes: [{ ...resume, pdf: { name: 'x.pdf', type: 'application/pdf', base64: '%%%' } }] }, 'Resume 1 in the backup is damaged'],
     ];
     const before = await snapshot();

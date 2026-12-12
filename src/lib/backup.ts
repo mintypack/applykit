@@ -102,6 +102,8 @@ function readBackup(data: unknown): { backup: Backup; pdfs: [string, ResumePdf][
   if (data.version !== VERSION) throw damaged('version');
   if (typeof data.exportedAt !== 'number') throw damaged('exportedAt');
   if (!isRecord(data.profile)) throw damaged('profile');
+  const { skills } = data.profile;
+  if (skills !== undefined && !(Array.isArray(skills) && skills.every((skill) => typeof skill === 'string'))) throw damaged('profile');
   if (!isRecord(data.settings) || typeof data.settings.baseUrl !== 'string') throw damaged('settings');
   if (!isRecord(data.master) || typeof data.master.text !== 'string') throw damaged('master');
   if (!isRecord(data.memory) || !Array.isArray(data.memory.notes) || !Array.isArray(data.memory.answers)) throw damaged('memory');

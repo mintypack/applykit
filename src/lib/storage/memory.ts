@@ -10,8 +10,8 @@ const MAX_REMEMBERED = 20;
 
 export const MEMORY_FULL = 'Memory is full. Delete a note first.';
 
-// Writes run only in the background, so this queue covers every writer; the panel reads and sends messages.
-// Writes run one after another so each read-modify-write sees the previous write
+// Writes in this module run one after another so each read-modify-write sees the previous write.
+// The queue covers this module's writers only; a backup restore replaces memory directly.
 let queue: Promise<unknown> = Promise.resolve();
 
 function serialised<T>(run: () => Promise<T>): Promise<T> {

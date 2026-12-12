@@ -105,7 +105,7 @@ export function DataSection() {
           {pending.dropsKey && (
             <>
               <p>{`Endpoint: ${pending.backup.settings.baseUrl}`}</p>
-              <p>The API key was not kept because the endpoint changed.</p>
+              <p>The API key will not be kept because the endpoint changed.</p>
             </>
           )}
           <div className="row">
