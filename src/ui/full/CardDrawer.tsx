@@ -53,7 +53,7 @@ export function CardDrawer({ app, onSave, onDelete, onClose }: CardDrawerProps) 
           aria-label="Status"
           className={`drawer-status ${statusClass(app.status)}`}
           value={app.status}
-          onChange={(e) => onSave(setStatus(app, e.target.value as Status))}
+          onChange={(e) => onSave(setStatus({ ...app, notes }, e.target.value as Status))}
         >
           {STATUSES.map((status) => (
             <option key={status} value={status}>

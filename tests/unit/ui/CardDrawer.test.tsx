@@ -39,6 +39,16 @@ describe('CardDrawer', () => {
     expect(moved.history.map((change) => change.status)).toEqual(['Applied', 'Screening']);
   });
 
+  it('a status change keeps notes typed before it', () => {
+    const shown = app({ notes: 'Old' });
+    const { onSave } = renderDrawer(shown);
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Recruiter called' } });
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'Screening' } });
+    const moved = onSave.mock.lastCall?.[0] as Application;
+    expect(moved.status).toBe('Screening');
+    expect(moved.notes).toBe('Recruiter called');
+  });
+
   it('drawer dates line', () => {
     renderDrawer(app({ appliedDate: `${year}-11-23`, statusDate: `${year}-12-06` }));
     expect(screen.getByText('Applied Nov 23, moved Dec 6')).toBeTruthy();
