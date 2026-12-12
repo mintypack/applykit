@@ -125,11 +125,25 @@ export function validateBackup(data: unknown): Backup {
   return readBackup(data).backup;
 }
 
+function hasApiKey(backup: Backup): boolean {
+  return typeof backup.settings.apiKey === 'string' && backup.settings.apiKey !== '';
+}
+
+// True when the backup has no key and points at another endpoint, so the current key is not carried over to it
+export function dropsApiKey(backup: Backup, current: Settings): boolean {
+  return !hasApiKey(backup) && backup.settings.baseUrl !== current.baseUrl;
+}
+
+// The key to store: the backup's own, else the current one only when the endpoint is unchanged
+function restoredApiKey(backup: Backup, current: Settings): string {
+  if (hasApiKey(backup)) return backup.settings.apiKey;
+  return dropsApiKey(backup, current) ? '' : current.apiKey;
+}
+
 // Replaces every stored section with the backup's; nothing is written when the backup is damaged
 export async function restoreBackup(data: unknown): Promise<{ applications: number; resumes: number }> {
   const { backup, pdfs } = readBackup(data);
-  const keepKey = typeof backup.settings.apiKey !== 'string' || backup.settings.apiKey === '';
-  const settings: Settings = keepKey ? { ...backup.settings, apiKey: (await getSettings()).apiKey } : backup.settings;
+  const settings: Settings = { ...backup.settings, apiKey: restoredApiKey(backup, await getSettings()) };
   const master: Master = {
     text: backup.master.text,
     updatedAt: typeof backup.master.updatedAt === 'number' ? backup.master.updatedAt : Date.now(),

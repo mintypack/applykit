@@ -119,6 +119,18 @@ describe('backup', () => {
     expect((await getSettings()).apiKey).toBe('sk-kept');
   });
 
+  it('restore keeps the current key only for the same endpoint', async () => {
+    await seed();
+    const backup = await makeBackup({ includeApiKey: false });
+    await browser.storage.local.set({ settings: { ...DEFAULT_SETTINGS, apiKey: 'sk-kept' } });
+    await restoreBackup(backup);
+    expect(await getSettings()).toMatchObject({ baseUrl: DEFAULT_SETTINGS.baseUrl, apiKey: 'sk-kept' });
+
+    await browser.storage.local.set({ settings: { ...DEFAULT_SETTINGS, apiKey: 'sk-kept' } });
+    await restoreBackup({ ...backup, settings: { ...backup.settings, baseUrl: 'https://elsewhere.example/v1' } });
+    expect(await getSettings()).toMatchObject({ baseUrl: 'https://elsewhere.example/v1', apiKey: '' });
+  });
+
   it('invalid backup writes nothing', async () => {
     await seed();
     const good = await makeBackup({ includeApiKey: false });

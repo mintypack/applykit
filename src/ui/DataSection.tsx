@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { makeBackup, restoreBackup, validateBackup, type Backup } from '@/lib/backup';
+import { dropsApiKey, makeBackup, restoreBackup, validateBackup, type Backup } from '@/lib/backup';
+import { getSettings } from '@/lib/storage/settings';
 import { downloadFile } from '@/lib/tracker/download';
 import { formatShortDate, todayIso } from '@/lib/tracker/status';
 import { CsvActions } from './CsvActions';
@@ -21,7 +22,7 @@ async function readFile(file: File): Promise<Backup> {
 
 export function DataSection() {
   const [includeKey, setIncludeKey] = useState(false);
-  const [pending, setPending] = useState<Backup | null>(null);
+  const [pending, setPending] = useState<{ backup: Backup; dropsKey: boolean } | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
@@ -43,7 +44,8 @@ export function DataSection() {
     setDone('');
     setProblem('');
     try {
-      setPending(await readFile(file));
+      const backup = await readFile(file);
+      setPending({ backup, dropsKey: dropsApiKey(backup, await getSettings()) });
     } catch (error) {
       fail(error);
     }
@@ -54,7 +56,7 @@ export function DataSection() {
     setRestoring(true);
     setProblem('');
     try {
-      const restored = await restoreBackup(pending);
+      const restored = await restoreBackup(pending.backup);
       setPending(null);
       setDone(`Restored ${count(restored.applications, 'job')} and ${count(restored.resumes, 'resume')}.`);
       location.reload();
@@ -99,7 +101,13 @@ export function DataSection() {
       </div>
       {pending && (
         <div className="confirm">
-          <p>{`This replaces your profile, resumes, jobs, memory and settings with the backup from ${formatShortDate(todayIso(new Date(pending.exportedAt)))}. Replace?`}</p>
+          <p>{`This replaces your profile, resumes, jobs, memory and settings with the backup from ${formatShortDate(todayIso(new Date(pending.backup.exportedAt)))}. Replace?`}</p>
+          {pending.dropsKey && (
+            <>
+              <p>{`Endpoint: ${pending.backup.settings.baseUrl}`}</p>
+              <p>The API key was not kept because the endpoint changed.</p>
+            </>
+          )}
           <div className="row">
             <button type="button" className="btn" disabled={restoring} onClick={() => void restore()}>
               Replace

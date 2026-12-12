@@ -5,6 +5,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { makeBackup } from '../../../src/lib/backup';
 import { listApplications, saveApplications } from '../../../src/lib/storage/applications';
 import { addResume } from '../../../src/lib/storage/resumes';
+import { DEFAULT_SETTINGS, getSettings } from '../../../src/lib/storage/settings';
 import { formatShortDate, newApplication, todayIso } from '../../../src/lib/tracker/status';
 import { DataSection } from '../../../src/ui/DataSection';
 
@@ -18,17 +19,21 @@ async function wipeDb() {
   });
 }
 
-async function backupFile(jobs: number): Promise<File> {
+async function backupFile(jobs: number, baseUrl = DEFAULT_SETTINGS.baseUrl): Promise<File> {
+  await fakeBrowser.storage.local.set({ settings: { ...DEFAULT_SETTINGS, baseUrl } });
   await addResume({ name: 'Main' });
   await saveApplications(Array.from({ length: jobs }, (_, i) => newApplication({ title: `Engineer ${i}`, company: 'Acme' }, '2026-12-01')));
   const backup = { ...(await makeBackup({ includeApiKey: false })), exportedAt: EXPORTED_AT };
   await wipeDb();
+  await fakeBrowser.storage.local.set({ settings: { ...DEFAULT_SETTINGS, apiKey: 'sk-now' } });
   return new File([JSON.stringify(backup)], 'backup.json', { type: 'application/json' });
 }
 
 function choose(file: File) {
   fireEvent.change(screen.getByLabelText('Restore from a backup file'), { target: { files: [file] } });
 }
+
+const DROPPED = 'The API key was not kept because the endpoint changed.';
 
 const CONFIRM = `This replaces your profile, resumes, jobs, memory and settings with the backup from ${formatShortDate(todayIso(new Date(EXPORTED_AT)))}. Replace?`;
 
@@ -72,6 +77,27 @@ describe('DataSection', () => {
     choose(file);
     fireEvent.click(await screen.findByRole('button', { name: 'Replace' }));
     expect(await screen.findByText('Restored 1 job and 1 resume.')).toBeTruthy();
+  });
+
+  it('a backup for the same endpoint keeps the key without a warning', async () => {
+    const file = await backupFile(1);
+    render(<DataSection />);
+    choose(file);
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    expect(await screen.findByText('Restored 1 job and 1 resume.')).toBeTruthy();
+    expect(screen.queryByText(DROPPED)).toBeNull();
+    expect((await getSettings()).apiKey).toBe('sk-now');
+  });
+
+  it('a backup for another endpoint shows it and clears the key', async () => {
+    const file = await backupFile(1, 'http://localhost:11434/v1');
+    render(<DataSection />);
+    choose(file);
+    expect(await screen.findByText('Endpoint: http://localhost:11434/v1')).toBeTruthy();
+    expect(screen.getByText(DROPPED)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(await screen.findByText('Restored 1 job and 1 resume.')).toBeTruthy();
+    expect(await getSettings()).toMatchObject({ baseUrl: 'http://localhost:11434/v1', apiKey: '' });
   });
 
   it('shows the problem with a bad file and does not reload', async () => {
