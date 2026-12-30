@@ -295,6 +295,27 @@ test('lever form is filled from the profile', async () => {
   await page.close();
 });
 
+test('ashby form keeps each question under its title and leaves the resume parser upload alone', async () => {
+  const { page, report } = await openAndFill(`${main.origin}/ashby.html`);
+  await expect(page.locator('#_systemfield_name')).toHaveValue('Ada Lovelace');
+  expect(await fileNames(page, '#_systemfield_resume')).toEqual([PDF_NAME]);
+  expect(await fileNames(page, '.ashby-application-form-autofill-input-root input')).toEqual([]);
+  const labels = allLabels(report);
+  expect(labels).toEqual(
+    expect.arrayContaining([
+      'Location',
+      'Are you legally authorized to work in the country this role is located?',
+      'Race',
+      'Are you fluent in any of these languages?',
+    ]),
+  );
+  // Options are not questions, and an answered Yes or No is left as it is
+  expect(labels).not.toContain('Arabic');
+  expect(labels).not.toContain('Are you excited to work in-office five days a week?');
+  expect(report.errors).toEqual([]);
+  await page.close();
+});
+
 test('custom form fills what is visible and leaves traps and unknowns alone', async () => {
   const page = await context.newPage();
   await page.goto(`${main.origin}/custom.html`);

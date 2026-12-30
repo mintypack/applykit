@@ -1,5 +1,5 @@
 import type { CheckItem, FilledField, FillOutcome, FillValue, FrameReport, MappingResult, PrepareResult, Profile, ResumePdfWire, ScannedField } from '../types';
-import { fillElement } from './fill';
+import { fillElement, sleep } from './fill';
 import { labelForText } from './labels';
 import { armLearning, disarmLearning, type OnLearn } from './learn';
 import { probeFields } from './probe';
@@ -23,6 +23,8 @@ const CAPTCHA_SRC = /recaptcha|hcaptcha|challenges\.cloudflare\.com/;
 export const ACCENT = 'oklch(0.76 0.08 185)';
 const HIGHLIGHT_MS = 2000;
 const CHANGED_BY_PROBE = 'Opening this list changed it. Check the value.';
+// Time a form gets to draw the fields an answer reveals
+const FOLLOW_UP_SETTLE_MS = 150;
 // A box whose own label agrees to terms or a privacy policy
 const TERMS = /^\s*I (?:have read(?:, understand,?)? (?:and )?)?(?:agree|accept)(?: to)?(?: the)?(?:\s+(?!receive\b|texts?\b|emails?\b)[^\s,]+){0,2}\s+(?:terms|privacy policy)\b/i;
 
@@ -32,6 +34,8 @@ let workday = false;
 const highlighted = new WeakMap<HTMLElement, { outline: string; timer: ReturnType<typeof setTimeout> }>();
 // Ids prepare left to check, so apply can arm them for learning with its own
 let preparedCheckIds: string[] = [];
+// Ids armed for learning so far in this run, so a follow-up apply keeps the earlier ones
+let learnableIds = new Set<string>();
 
 function emptyReport(): FrameReport {
   return { filled: [], toCheck: [], questions: [] };
@@ -121,29 +125,20 @@ export function isChatWidgetFrame(options?: Partial<ScanOptions>): boolean {
   return !inApplicationForm;
 }
 
-export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> {
-  disarmLearning();
-  preparedCheckIds = [];
-  workday = isWorkday(document);
-  const rows = workday ? await fillRows(document, input.profile) : null;
-  const generic = scanFields(document, input.scanOptions);
-  const extra = workday ? scanExtra(document) : null;
-  const merged = extra ? mergeScan(generic, extra, workdayLabel) : generic;
-  const scanned = rows ? withoutRows(merged, rows.owned) : merged;
-  const probed = await probeFields(scanned.fields, scanned.elements, extra?.owned ?? new Set());
-  // The registry holds the row fields too, so frame:show reaches them
-  scan = { fields: probed.fields, elements: new Map([...scanned.elements, ...(rows?.elements ?? [])]) };
-  const report = rows?.report ?? emptyReport();
+// Fills the fields a rule answers and records them; the rest are returned for saved answers and the model
+async function fillByRules(fields: ScannedField[], changed: string[], input: PrepareInput, report: FrameReport): Promise<ScannedField[]> {
+  const registry = scan;
+  if (!registry) return [];
   const pending: ScannedField[] = [];
   let resumeFile: Promise<File | null | undefined> | null = null;
 
-  for (const field of scan.fields) {
+  for (const field of fields) {
     if (field.hasValue) continue;
-    if (probed.changed.includes(field.id)) {
+    if (changed.includes(field.id)) {
       report.toCheck.push(checkItem(field, CHANGED_BY_PROBE));
       continue;
     }
-    const ownerOnly = workday ? ownerOnlyReason(field, scan.elements.get(field.id) ?? []) : null;
+    const ownerOnly = workday ? ownerOnlyReason(field, registry.elements.get(field.id) ?? []) : null;
     if (ownerOnly) {
       report.toCheck.push(checkItem(field, ownerOnly));
       continue;
@@ -172,6 +167,44 @@ export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> 
     }
     await fillAndRecord(field, match.value, 'rule', report);
   }
+  return pending;
+}
+
+// Scans again after answers went in and handles only the fields that were not there before, such as a question a Yes revealed
+export async function prepareFollowUp(input: PrepareInput): Promise<PrepareResult> {
+  const report = emptyReport();
+  // Workday rows and widgets are laid out by their own module on the first pass
+  if (!scan || workday) return { report, pending: [] };
+  await sleep(FOLLOW_UP_SETTLE_MS);
+  const known = new Set(scan.fields.map((field) => field.id));
+  const again = scanFields(document, input.scanOptions);
+  const fresh = again.fields.filter((field) => !known.has(field.id));
+  if (fresh.length === 0) return { report, pending: [] };
+  const probed = await probeFields(fresh, again.elements, new Set());
+  scan = {
+    fields: [...scan.fields, ...probed.fields],
+    elements: new Map([...scan.elements, ...probed.fields.map((field): [string, Element[]] => [field.id, again.elements.get(field.id) ?? []])]),
+  };
+  const pending = await fillByRules(probed.fields, probed.changed, input, report);
+  preparedCheckIds = [...preparedCheckIds, ...report.toCheck.map((item) => item.id)];
+  return { report, pending };
+}
+
+export async function prepareFrame(input: PrepareInput): Promise<PrepareResult> {
+  disarmLearning();
+  preparedCheckIds = [];
+  learnableIds = new Set();
+  workday = isWorkday(document);
+  const rows = workday ? await fillRows(document, input.profile) : null;
+  const generic = scanFields(document, input.scanOptions);
+  const extra = workday ? scanExtra(document) : null;
+  const merged = extra ? mergeScan(generic, extra, workdayLabel) : generic;
+  const scanned = rows ? withoutRows(merged, rows.owned) : merged;
+  const probed = await probeFields(scanned.fields, scanned.elements, extra?.owned ?? new Set());
+  // The registry holds the row fields too, so frame:show reaches them
+  scan = { fields: probed.fields, elements: new Map([...scanned.elements, ...(rows?.elements ?? [])]) };
+  const report = rows?.report ?? emptyReport();
+  const pending = await fillByRules(scan.fields, probed.changed, input, report);
 
   const hasCaptcha = Array.from(document.querySelectorAll('iframe')).some(
     (frame) => CAPTCHA_SRC.test(frame.getAttribute('src') ?? '') && isSolvableCaptchaFrame(frame),
@@ -199,14 +232,15 @@ export async function applyMapping(results: MappingResult[], onLearn: OnLearn): 
       if (filled && result.review) report.toCheck.push(checkItem(field, result.review));
     }
   }
-  const learnable = new Set([
+  learnableIds = new Set([
+    ...learnableIds,
     ...preparedCheckIds,
     ...report.toCheck.map((item) => item.id),
     ...report.filled.filter((item) => item.source !== 'rule').map((item) => item.id),
   ]);
   const registry = scan;
   armLearning(
-    registry.fields.filter((field) => learnable.has(field.id)).map((field) => ({ field, els: registry.elements.get(field.id) ?? [] })),
+    registry.fields.filter((field) => learnableIds.has(field.id)).map((field) => ({ field, els: registry.elements.get(field.id) ?? [] })),
     onLearn,
   );
   return report;

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { resolveLabel } from '../../../src/lib/autofill/labels';
+import { resolveGroupLabel, resolveLabel } from '../../../src/lib/autofill/labels';
 
 function pick(selector: string): Element {
   const el = document.querySelector(selector);
@@ -72,5 +72,26 @@ describe('resolveLabel', () => {
     const lone = document.createElement('input');
     document.body.prepend(lone);
     expect(resolveLabel(lone)).toBe('');
+  });
+});
+
+describe('labels that sit apart from their control', () => {
+  it('prefers a label with a dangling for attribute over the placeholder', () => {
+    document.body.innerHTML = '<div><label for="gone">Location</label><div><input placeholder="City, Country"></div></div>';
+    expect(resolveLabel(document.querySelector('input')!)).toBe('Location');
+  });
+
+  it('does not borrow the label of the field before it', () => {
+    document.body.innerHTML = '<div><label>First</label><input id="a"><input id="b" placeholder="Second"></div>';
+    expect(resolveLabel(document.querySelector('#b')!)).toBe('Second');
+  });
+
+  it('labels a checkbox group by the text before the element holding all its boxes', () => {
+    document.body.innerHTML = `
+      <div><div>Pronouns</div><div><ul><div><div>
+        <li><label><input type="checkbox" name="pronouns" value="He/him"><span>He/him</span></label></li>
+        <li><label><input type="checkbox" name="pronouns" value="She/her"><span>She/her</span></label></li>
+      </div></div></ul></div></div>`;
+    expect(resolveGroupLabel(Array.from(document.querySelectorAll('input')))).toBe('Pronouns');
   });
 });

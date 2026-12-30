@@ -25,6 +25,7 @@ function makeDeps(overrides: Partial<DispatchDeps> = {}): DispatchDeps {
       { frameId: 7, url: 'https://forms.example.com/embed' },
     ],
     prepare: async (frameId) => (frameId === 0 ? prepared([field('af-1'), field('af-2:x')]) : prepared([field('af-1')])),
+    followUp: async () => prepared([]),
     apply: async (_frameId, results) => ({
       ...emptyReport(),
       filled: results.map((r) => ({ id: r.id, label: r.id, section: '', source: 'llm' as const })),
@@ -358,5 +359,43 @@ describe('runInTab with saved answers', () => {
     );
     expect(map).toHaveBeenCalledOnce();
     expect(log).toHaveBeenCalledWith('saved answers unavailable', expect.any(Error));
+  });
+
+  describe('fields that an answer reveals', () => {
+    const one = { frames: async () => [{ frameId: 0, url: 'https://example.com/apply' }], prepare: async () => prepared([field('af-1')]) };
+
+    it('maps and fills a field that appears after the first pass', async () => {
+      const followUp = vi.fn<DispatchDeps['followUp']>().mockResolvedValueOnce(prepared([field('af-9', 'Please identify your race')])).mockResolvedValue(prepared([]));
+      const map = vi.fn<DispatchDeps['map']>(async (fields) =>
+        fields.map((f): MappingResult => ({ id: f.id, outcome: 'fill', value: { kind: 'text', text: 'v' }, path: 'firstName' })),
+      );
+      const report = await runInTab(makeDeps({ ...one, followUp, map }));
+      expect(map.mock.calls.map(([fields]) => fields.map((f) => f.id))).toEqual([['0:af-1'], ['0:af-9']]);
+      expect(report.filled.map((f) => f.id)).toEqual(['af-1', 'af-9']);
+      expect(followUp).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not look again when the pass filled nothing', async () => {
+      const followUp = vi.fn<DispatchDeps['followUp']>(async () => prepared([]));
+      const apply: DispatchDeps['apply'] = async (_frameId, results) => ({
+        ...emptyReport(),
+        toCheck: results.map((r) => ({ id: r.id, label: r.id, section: '', reason: 'r' })),
+      });
+      await runInTab(makeDeps({ ...one, followUp, apply, map: async (fields) => fields.map((f) => ({ id: f.id, outcome: 'check', reason: 'r' })) }));
+      expect(followUp).not.toHaveBeenCalled();
+    });
+
+    it('stops after two extra passes even when fields keep appearing', async () => {
+      let next = 10;
+      const followUp = vi.fn<DispatchDeps['followUp']>(async () => prepared([field(`af-${next++}`)]));
+      const report = await runInTab(makeDeps({ ...one, followUp }));
+      expect(followUp).toHaveBeenCalledTimes(2);
+      expect(report.filled.map((f) => f.id)).toEqual(['af-1', 'af-10', 'af-11']);
+    });
+
+    it('keeps the first pass when a follow-up fails', async () => {
+      const report = await runInTab(makeDeps({ ...one, followUp: async () => Promise.reject(new Error('gone')) }));
+      expect(report.filled.map((f) => f.id)).toEqual(['af-1']);
+    });
   });
 });

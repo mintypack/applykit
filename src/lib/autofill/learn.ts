@@ -4,7 +4,7 @@ import { GENERIC_PLACEHOLDER, resolveOptionLabel } from './labels';
 import { listboxesOf } from './listbox';
 import { shownValue } from './probe';
 import { canSave, MAX_LEARNED_LENGTH } from './savedAnswers';
-import { optionText, PLACEHOLDER_OPTION } from './scan';
+import { isChosen, optionText, PLACEHOLDER_OPTION } from './scan';
 import { isSensitive } from './sensitive';
 
 export interface LearnTarget {
@@ -48,7 +48,7 @@ function valueOf(field: ScannedField, els: Element[]): string {
       return option && option.value !== '' ? optionText(option) : '';
     }
     case 'radio': {
-      const checked = els.find((el) => el instanceof HTMLInputElement && el.checked);
+      const checked = els.find(isChosen);
       return checked ? resolveOptionLabel(checked) : '';
     }
     case 'combobox':

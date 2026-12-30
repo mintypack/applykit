@@ -73,6 +73,17 @@ describe('current job paths', () => {
   const job = { company: 'Acme', title: 'Dev', location: '', start: '2020-01', end: null, description: '' };
   const past = { ...job, company: 'Initech', title: 'Intern', end: '2019-12' };
 
+  it('answers education paths from the entry that ends last', () => {
+    const bs = { school: 'State U', degree: 'BS', field: 'Computer Science', start: '2017-09', end: '2021-05', gpa: '' };
+    const ms = { school: 'Tech U', degree: 'MS', field: 'Robotics', start: '2021-09', end: '2023-05', gpa: '' };
+    const p = { ...EMPTY_PROFILE, education: [ms, bs] };
+    expect(['school', 'degree', 'fieldOfStudy', 'graduationYear'].map((path) => getProfileValue(p, path))).toEqual(['Tech U', 'MS', 'Robotics', '2023']);
+    const studying = { ...EMPTY_PROFILE, education: [ms, { ...bs, school: 'Night U', end: null }] };
+    expect(getProfileValue(studying, 'school')).toBe('Night U');
+    expect(getProfileValue(studying, 'graduationYear')).toBeNull();
+    expect(getProfileValue(EMPTY_PROFILE, 'school')).toBeNull();
+  });
+
   it('resolves currentCompany and currentTitle from the one current job', () => {
     const p = { ...EMPTY_PROFILE, work: [past, job] };
     expect(getProfileValue(p, 'currentCompany')).toBe('Acme');

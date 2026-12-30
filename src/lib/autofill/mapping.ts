@@ -2,18 +2,22 @@ import { chatJson, type ChatMessage } from '../llm/client';
 import { withMemory } from '../llm/memoryPrompt';
 import { getMemory } from '../storage/memory';
 import { currentJob, getProfileBoolean, getProfileList, getProfileValue } from '../storage/profile';
-import { otherStateSpellings } from './states';
+import { otherCountrySpellings, otherStateSpellings, plainName } from './states';
 import type { FillValue, MappingResult, Profile, ScannedField, Settings } from '../types';
 
 const BOOLEAN_PATHS = new Set(['workAuth.authorizedUS', 'workAuth.needsSponsorshipNow', 'workAuth.needsSponsorshipEver']);
 // Arrays of objects are sent as context but cannot be fill paths
 const OPTION_KINDS = new Set(['select', 'radio', 'combobox']);
 const OBJECT_LIST_PATHS = new Set(['work', 'education']);
+// Answers taken from the latest education entry
+const EDUCATION_PATHS = ['school', 'degree', 'fieldOfStudy', 'graduationYear'];
+// Longer option lists are counted, not listed, in the prompt
+const MAX_PROMPT_OPTIONS = 40;
 
 const SYSTEM_PROMPT = `You map job application form fields to the applicant's profile. You only point at data; you never write values.
 
 For each field, reply with one action:
-- fill: the field takes a profile value. Give "path". Use fill for text inputs, and also for select or combobox fields that have no "options" listed (the site loads options only when opened).
+- fill: the field takes a profile value. Give "path". Use fill for text inputs, and also for select or combobox fields that have no "options" listed (the site loads options only when opened, or the list is long and only its "optionCount" is given; the matching option is then picked for you).
 - choose: pick from the field's listed "options". Give "option" (exactly as listed) and the profile "path" that justifies it. For checkbox groups, give "options" (an array, each exactly as listed) and a list path such as "skills".
 - question: free-text questions that need a written answer (why this company, describe a project).
 - skip: the profile has no data for this field. Give a short "reason".
@@ -24,6 +28,7 @@ Rules:
 - A field's "section" is the heading or group it sits under. Fields in a section about someone else (references, emergency contact) are not the applicant's: use skip.
 - Use workAuth.needsSponsorshipNow only when the question asks about now or currently alone. Use workAuth.needsSponsorshipEver when the question mentions the future, including "now or in the future".
 - Use jobSource for how-did-you-hear questions.
+- Use school, degree, fieldOfStudy and graduationYear for questions about the applicant's education; they describe the most recent entry.
 - Reply with JSON only, in this shape:
 {"fields":[
 {"id":"af-3","action":"fill","path":"address.city"},
@@ -53,6 +58,7 @@ function collectPaths(value: unknown, prefix: string, out: string[]): void {
 function availablePaths(profile: Profile): string[] {
   const paths = ['fullName'];
   if (currentJob(profile) !== null) paths.push('currentCompany', 'currentTitle');
+  paths.push(...EDUCATION_PATHS.filter((path) => getProfileValue(profile, path) !== null));
   collectPaths(profile, '', paths);
   return [...paths.filter((path) => path !== 'workAuth.sponsorship'), 'workAuth.needsSponsorshipNow', 'workAuth.needsSponsorshipEver'];
 }
@@ -63,7 +69,7 @@ export function buildMappingPrompt(fields: ScannedField[], profile: Profile): Ch
     label: f.label,
     kind: f.kind,
     ...(f.section ? { section: f.section } : {}),
-    ...(f.options.length > 0 ? { options: f.options } : {}),
+    ...(f.options.length > MAX_PROMPT_OPTIONS ? { optionCount: f.options.length } : f.options.length > 0 ? { options: f.options } : {}),
     ...(f.required ? { required: true } : {}),
   }));
   const user = [
@@ -130,15 +136,27 @@ function readsReversed(field: ScannedField, entry: Record<string, unknown>, path
   return read !== null && read !== answer;
 }
 
-// The profile value plus, for the state path only, its other spelling
+// The profile value plus, for the state and country paths, its other spellings
 function wantedForms(path: string, value: string): string[] {
-  return path === 'address.state' ? [value, ...otherStateSpellings(value)] : [value];
+  if (path === 'address.state') return [value, ...otherStateSpellings(value)];
+  return path === 'address.country' ? [value, ...otherCountrySpellings(value)] : [value];
 }
+
+// Every spelling of the profile's state and country, which tell one city from another of the same name
+function regionsOf(profile: Profile): string[] {
+  const { state, country } = profile.address;
+  return [state, ...otherStateSpellings(state), country, ...otherCountrySpellings(country)].filter((region) => region.trim() !== '');
+}
+
 
 function mapFill(field: ScannedField, entry: Record<string, unknown>, profile: Profile): MappingResult {
   const path = knownPath(entry, profile);
   if (path === null) return check(field.id, 'No profile data');
   if (readsReversed(field, entry, path, profile)) return check(field.id, REVERSED_QUESTION);
+  if (field.kind === 'checkboxGroup') {
+    // A Yes or No question drawn as two checkboxes
+    return BOOLEAN_PATHS.has(path) ? mapBooleanChoice(field, path, profile) : check(field.id, 'Not mapped');
+  }
   if (field.kind === 'checkbox') {
     const checked = BOOLEAN_PATHS.has(path) ? getProfileBoolean(profile, path) : null;
     if (checked === null) return check(field.id, 'No profile data');
@@ -152,13 +170,14 @@ function mapFill(field: ScannedField, entry: Record<string, unknown>, profile: P
   const text = getProfileValue(profile, path);
   if (text === null) return check(field.id, 'No profile data');
   // Choice fields may list the state in the other spelling
-  return fill(field.id, OPTION_KINDS.has(field.kind) ? textValue(path, text) : { kind: 'text', text }, path);
+  return fill(field.id, OPTION_KINDS.has(field.kind) ? textValue(path, text, profile) : { kind: 'text', text }, path);
 }
 
-// The profile value as text, with the state's other spelling as an alternative
-function textValue(path: string, text: string): FillValue {
+// The profile value as text for a list: other spellings as alternatives, and for the city the regions its option must name
+function textValue(path: string, text: string, profile: Profile): FillValue {
   const alternatives = wantedForms(path, text).slice(1);
-  return alternatives.length > 0 ? { kind: 'text', text, alternatives } : { kind: 'text', text };
+  const within = path === 'address.city' ? regionsOf(profile) : [];
+  return { kind: 'text', text, ...(alternatives.length > 0 ? { alternatives } : {}), ...(within.length > 0 ? { within } : {}) };
 }
 
 function mapFillToOption(field: ScannedField, path: string, profile: Profile): MappingResult {
@@ -167,9 +186,11 @@ function mapFillToOption(field: ScannedField, path: string, profile: Profile): M
   const forms = wantedForms(path, value);
   const loose = field.options.filter((o) => forms.some((form) => containsWholeWord(o, form) || containsWholeWord(form, o)));
   const exact = forms.map((form) => findOption(field.options, form)).find((o) => o !== null) ?? null;
-  const option = exact ?? (loose.length === 1 ? (loose[0] ?? null) : null);
+  // The value with only a dial code added, as phone country lists show it
+  const decorated = field.options.filter((o) => forms.some((form) => plainName(o) === plainName(form)));
+  const option = exact ?? (decorated.length === 1 ? (decorated[0] ?? null) : loose.length === 1 ? (loose[0] ?? null) : null);
   // A typeable combobox may hold more choices than it listed, so the value is typed and must then match an option exactly
-  if (option === null && field.kind === 'combobox' && field.typeable) return fill(field.id, textValue(path, value), path);
+  if (option === null && field.kind === 'combobox' && field.typeable) return fill(field.id, textValue(path, value, profile), path);
   if (option === null) return check(field.id, "Profile value isn't one of the options");
   return fill(field.id, { kind: 'option', option }, path);
 }

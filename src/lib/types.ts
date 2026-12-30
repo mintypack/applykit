@@ -91,7 +91,9 @@ export interface ScannedField {
 }
 
 export type FillValue =
-  | { kind: 'text'; text: string; alternatives?: string[] } // alternatives: other spellings to try when matching a list option
+  // alternatives: other spellings to try when matching a list option
+  // within: regions that let "City, Region, Country" options match a text that names the city alone
+  | { kind: 'text'; text: string; alternatives?: string[]; within?: string[] }
   | { kind: 'option'; option: string }
   | { kind: 'options'; options: string[] }
   | { kind: 'check'; checked: boolean }
@@ -195,6 +197,7 @@ export interface MessageMap {
   'autofill:run': [{ tabId: number; resumeId: string | null }, AutofillReport];
   'autofill:show': [{ tabId: number; frameId: number; id: string }, null];
   'frame:prepare': [{ profile: Profile; resumeId: string | null; frameId: number }, PrepareResult | null]; // null = frame skipped
+  'frame:followUp': [{ profile: Profile; resumeId: string | null }, PrepareResult | null]; // fields that appeared since the last prepare
   'frame:apply': [{ results: MappingResult[] }, FrameReport]; // sent to every prepared frame, results may be empty
   'frame:show': [{ id: string }, null];
   'frame:insert': [{ id: string; text: string }, FillOutcome];

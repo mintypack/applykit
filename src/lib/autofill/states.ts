@@ -52,6 +52,22 @@ const US_STATES: Record<string, string> = {
   WY: 'Wyoming',
 };
 
+// Lower case without spaces or a trailing dial code, so "United States +1" and "United States+1" both read as "unitedstates"
+export function plainName(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/\s*\(?\+\d+\)?\s*$/, '')
+    .replace(/\s+/g, '');
+}
+
+const US_NAMES = ['United States', 'United States of America', 'USA', 'US'];
+
+// The other names of the United States when value is one of them; empty for any other country
+export function otherCountrySpellings(value: string): string[] {
+  const lower = value.trim().toLowerCase();
+  return US_NAMES.some((name) => name.toLowerCase() === lower) ? US_NAMES.filter((name) => name.toLowerCase() !== lower) : [];
+}
+
 // The other spelling of a US state or DC given as an abbreviation or full name; empty for anything else
 export function otherStateSpellings(value: string): string[] {
   const lower = value.trim().toLowerCase();

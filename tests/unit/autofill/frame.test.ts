@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyMapping, isChatWidgetFrame, prepareFrame, showField } from '../../../src/lib/autofill/frame';
+import { applyMapping, isChatWidgetFrame, prepareFollowUp, prepareFrame, showField } from '../../../src/lib/autofill/frame';
 import { matchSavedAnswer, savedKey } from '../../../src/lib/autofill/savedAnswers';
 import { scanFields } from '../../../src/lib/autofill/scan';
 import { EMPTY_PROFILE } from '../../../src/lib/storage/profile';
@@ -300,6 +300,48 @@ describe('applyMapping', () => {
     await prepared();
     const report = await applyMapping([{ id: 'af-nope', outcome: 'check', reason: 'x' }], () => undefined);
     expect(report).toEqual({ filled: [], toCheck: [], questions: [] });
+  });
+});
+
+describe('prepareFollowUp', () => {
+  const input0 = { profile, resumeId: null, getResume: async () => null, scanOptions };
+
+  function addField(html: string): void {
+    const holder = document.createElement('div');
+    holder.innerHTML = html;
+    document.body.append(holder);
+  }
+
+  it('finds nothing when the form did not change', async () => {
+    await prepareFrame(input0);
+    expect(await prepareFollowUp(input0)).toEqual({ report: { filled: [], toCheck: [], questions: [] }, pending: [] });
+  });
+
+  it('fills a new field a rule answers and returns only the other new fields as pending', async () => {
+    const first = await prepareFrame(input0);
+    addField('<label for="late-email">Email</label><input id="late-email"><label for="late-q">Please identify your race</label><input id="late-q">');
+    const followUp = await prepareFollowUp(input0);
+    expect(followUp.report.filled.map((f) => f.label)).toEqual(['Email']);
+    expect(followUp.pending.map((f) => f.label)).toEqual(['Please identify your race']);
+    expect(first.pending.map((f) => f.id)).not.toContain(followUp.pending[0]?.id);
+  });
+
+  it('lets a later apply fill both the first fields and the new ones', async () => {
+    const first = await prepareFrame(input0);
+    addField('<label for="late-q">Please identify your race</label><input id="late-q">');
+    const followUp = await prepareFollowUp(input0);
+    const ids = [first.pending.find((f) => f.kind === 'text')?.id ?? '', followUp.pending[0]?.id ?? ''];
+    const report = await applyMapping(
+      ids.map((id) => ({ id, outcome: 'fill', value: { kind: 'text', text: 'v' }, path: 'firstName' })),
+      vi.fn(),
+    );
+    expect(report.filled.map((f) => f.id)).toEqual(ids);
+  });
+
+  it('finds nothing before any prepare', async () => {
+    vi.resetModules();
+    const fresh = await import('../../../src/lib/autofill/frame');
+    expect((await fresh.prepareFollowUp(input0)).pending).toEqual([]);
   });
 });
 

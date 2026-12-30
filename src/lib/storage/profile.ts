@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import type { Profile, WorkEntry } from '../types';
+import type { EducationEntry, Profile, WorkEntry } from '../types';
 
 export const PROFILE_KEY = 'profile';
 
@@ -55,6 +55,29 @@ export function currentJob(p: Profile): WorkEntry | null {
   return current.length === 1 ? (current[0] ?? null) : null;
 }
 
+// The education entry that ends last; one still in progress counts as the latest
+export function latestEducation(p: Profile): EducationEntry | null {
+  const endOf = (entry: EducationEntry) => entry.end ?? '9999-12';
+  return p.education.reduce<EducationEntry | null>((latest, entry) => (latest === null || endOf(entry) > endOf(latest) ? entry : latest), null);
+}
+
+// School, degree, field and graduation year of the latest education entry; undefined for any other path
+function educationAnswer(p: Profile, path: string): string | null | undefined {
+  const latest = latestEducation(p);
+  switch (path) {
+    case 'school':
+      return latest?.school || null;
+    case 'degree':
+      return latest?.degree || null;
+    case 'fieldOfStudy':
+      return latest?.field || null;
+    case 'graduationYear':
+      return latest?.end?.slice(0, 4) || null;
+    default:
+      return undefined;
+  }
+}
+
 // Sponsorship answers derived from the stored enum, null when unset
 function sponsorshipAnswer(p: Profile, path: string): boolean | null | undefined {
   const { sponsorship } = p.workAuth;
@@ -70,6 +93,8 @@ export function getProfileValue(p: Profile, path: string): string | null {
   }
   if (path === 'currentCompany') return currentJob(p)?.company || null;
   if (path === 'currentTitle') return currentJob(p)?.title || null;
+  const education = educationAnswer(p, path);
+  if (education !== undefined) return education;
   const sponsorship = sponsorshipAnswer(p, path);
   if (sponsorship !== undefined) return sponsorship === null ? null : sponsorship ? 'Yes' : 'No';
   const value = resolvePath(p, path);

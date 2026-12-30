@@ -268,6 +268,7 @@ async function runAutofill(tabId: number, resumeId: string | null): Promise<Auto
       return frames.map(({ frameId, url }) => ({ frameId, url }));
     },
     prepare: (frameId) => sendToFrame(tabId, frameId, 'frame:prepare', { profile: runProfile, resumeId: resolvedResumeId, frameId }),
+    followUp: (frameId) => sendToFrame(tabId, frameId, 'frame:followUp', { profile: runProfile, resumeId: resolvedResumeId }),
     apply: (frameId, results) => sendToFrame(tabId, frameId, 'frame:apply', { results }),
     inject: (frameId) => injectContentScript(tabId, frameId),
     savedAnswers: () => getMemory().then((memory) => memory.answers),

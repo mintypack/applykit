@@ -39,8 +39,61 @@ describe('validateMapping', () => {
       [field('af-1', 'Country', 'combobox', [])],
     );
     expect(results).toEqual([
-      { id: 'af-1', outcome: 'fill', value: { kind: 'text', text: 'United States' }, path: 'address.country' },
+      {
+        id: 'af-1',
+        outcome: 'fill',
+        value: { kind: 'text', text: 'United States', alternatives: ['United States of America', 'USA', 'US'] },
+        path: 'address.country',
+      },
     ]);
+  });
+
+  it('gives the city of a lazy combobox the regions that tell it from its namesakes', () => {
+    const p = { ...profile, address: { ...profile.address, city: 'San Francisco', state: 'CA', country: 'United States' } };
+    const results = run([{ id: 'af-1', action: 'fill', path: 'address.city' }], [field('af-1', 'Location (City)', 'combobox', [])], p);
+    expect(results[0]).toMatchObject({
+      outcome: 'fill',
+      value: { kind: 'text', text: 'San Francisco', within: ['CA', 'California', 'United States', 'United States of America', 'USA', 'US'] },
+    });
+  });
+
+  it('picks the country listed under another of its names or with its dial code', () => {
+    const pick = (options: string[]) =>
+      run([{ id: 'af-1', action: 'fill', path: 'address.country' }], [field('af-1', 'Country', 'select', options)])[0];
+    expect(pick(['United States of America', 'United States Minor Outlying Islands'])).toMatchObject({
+      value: { kind: 'option', option: 'United States of America' },
+    });
+    expect(pick(['United States +1', 'United States Minor Outlying Islands +1'])).toMatchObject({ value: { kind: 'option', option: 'United States +1' } });
+  });
+
+  it('answers a Yes or No question drawn as checkboxes', () => {
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'workAuth.needsSponsorshipEver' }],
+      [field('af-1', 'Will you now or in the future require sponsorship?', 'checkboxGroup', ['Yes', 'No'])],
+    );
+    expect(results[0]).toMatchObject({ outcome: 'fill', value: { kind: 'option', option: 'No' } });
+  });
+
+  it('offers the education paths only when the profile has an education entry', () => {
+    const index = (p: Profile) => (buildMappingPrompt([], p)[1]?.content ?? '').split('\n\n')[0] ?? '';
+    const degree = { school: 'State U', degree: 'BS', field: 'Computer Science', start: '2017-09', end: '2021-05', gpa: '' };
+    expect(index({ ...profile, education: [degree] })).toMatch(/\nschool\ndegree\nfieldOfStudy\ngraduationYear\n/);
+    expect(index({ ...profile, education: [] })).not.toContain('school');
+    const results = run(
+      [{ id: 'af-1', action: 'fill', path: 'school' }],
+      [field('af-1', 'What college did you attend?', 'select', ['State U - Main Campus', 'Other U'])],
+      { ...profile, education: [degree] },
+    );
+    expect(results[0]).toMatchObject({ outcome: 'fill', value: { kind: 'option', option: 'State U - Main Campus' } });
+  });
+
+  it('counts a long option list in the prompt instead of listing it', () => {
+    const long = Array.from({ length: 41 }, (_, i) => `School ${i}`);
+    const prompt = buildMappingPrompt([field('af-1', 'School', 'select', long), field('af-2', 'Degree', 'select', ['BS', 'MS'])], profile);
+    const user = prompt[1]?.content ?? '';
+    expect(user).toContain('"optionCount":41');
+    expect(user).not.toContain('School 3');
+    expect(user).toContain('"options":["BS","MS"]');
   });
 
   it('resolves fill on a select with options to the form option', () => {
@@ -116,7 +169,7 @@ describe('validateMapping', () => {
 
   it.each([
     ['Woman', 'eeo.gender', ['Man', 'Non-binary', 'Prefer not to say']],
-    ['United States', 'address.country', ['United States of America', 'United States Minor Outlying Islands']],
+    ['Georgia', 'address.country', ['Georgia (country)', 'South Georgia']],
   ])('checks fill of %s when no single option matches by whole word', (value, path, options) => {
     const [group, key] = path.split('.') as ['eeo' | 'address', string];
     const p = { ...profile, [group]: { ...profile[group], [key]: value } };

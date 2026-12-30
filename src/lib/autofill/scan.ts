@@ -22,7 +22,14 @@ const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'ima
 export const PLACEHOLDER_OPTION = /^(select|choose)( one| an? \w+)?\W*$|^please (select|choose)\b|^--/i;
 // autocomplete tokens that mark a secret; cc- covers every card detail
 const SECRET_AUTOCOMPLETE = new Set(['current-password', 'new-password', 'one-time-code']);
-const CANDIDATE_SELECTOR = 'input, select, textarea, [role="combobox"], button[aria-haspopup="listbox"]';
+const CANDIDATE_SELECTOR = 'input, select, textarea, [role="combobox"], button[aria-haspopup="listbox"], button[aria-pressed], [role="radio"]';
+const TOGGLE_GROUP_SELECTOR = '[role="group"], [role="radiogroup"]';
+const CHECKBOX_GROUP_SELECTOR = 'fieldset, [role="group"][aria-labelledby]';
+// The pick a select widget such as react-select shows beside its empty input
+const SHOWN_PICK_SELECTOR = '[class*="single-value"], [class*="singleValue"], [class*="multi-value"], [class*="multiValue"]';
+// No word boundary at the end: the heading's text runs straight into the paragraph after it
+const PARSER_UPLOAD = /\bautofill (from|with) (your |my )?(resume|cv)/i;
+const MAX_PARSER_ANCESTOR_STEPS = 3;
 
 let nextId = 1;
 const idsByElement = new WeakMap<Element, string>();
@@ -95,6 +102,8 @@ function visibilityTarget(el: Element): Element {
   const forLabel = el.id
     ? Array.from(tree.querySelectorAll('label')).find((label) => label.getAttribute('for') === el.id)
     : undefined;
+  // An empty label draws nothing, so the box the site styles around the input stands in for it
+  if (forLabel && optionText(forLabel) === '') return el.closest('label') ?? el.parentElement ?? el;
   return forLabel ?? el.closest('label') ?? el;
 }
 
@@ -112,9 +121,45 @@ function isSecret(el: Element): boolean {
   return tokens.some((token) => SECRET_AUTOCOMPLETE.has(token) || token.startsWith('cc-'));
 }
 
+// Toggle buttons that work as one question: two or more buttons with text and aria-pressed in the same role=group
+function toggleGroupOf(el: Element): Element | null {
+  if (!(el instanceof HTMLButtonElement) || !el.hasAttribute('aria-pressed')) return null;
+  const group = el.closest(TOGGLE_GROUP_SELECTOR);
+  if (!group) return null;
+  const toggles = Array.from(group.querySelectorAll('button[aria-pressed]'));
+  return toggles.length > 1 && toggles.every((toggle) => optionText(toggle) !== '') ? group : null;
+}
+
+// True when a radio, a toggle button or a role=radio element is the chosen one
+export function isChosen(el: Element): boolean {
+  if (el instanceof HTMLInputElement) return el.checked;
+  return el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true';
+}
+
+// A file input that feeds the site's own resume parser, which would overwrite answers already typed
+function isParserUpload(el: Element): boolean {
+  if (!(el instanceof HTMLInputElement) || el.type !== 'file') return false;
+  let node = el.parentElement;
+  for (let step = 0; step < MAX_PARSER_ANCESTOR_STEPS && node; step++, node = node.parentElement) {
+    if (node.querySelectorAll('input[type="file"]').length > 1) return false;
+    if (PARSER_UPLOAD.test(node.textContent ?? '')) return true;
+  }
+  return false;
+}
+
+// The fieldset or labelled group a checkbox shares with other checkboxes and with no other kind of control
+function checkboxGroupOf(el: Element): Element | null {
+  const group = el.closest(CHECKBOX_GROUP_SELECTOR);
+  if (!group) return null;
+  const controls = Array.from(group.querySelectorAll('input:not([type="hidden"]), select, textarea, [role="combobox"]'));
+  return controls.length > 1 && controls.every((control) => control instanceof HTMLInputElement && control.type === 'checkbox') ? group : null;
+}
+
 function kindOf(el: Element): FieldKind | null {
   if (isSecret(el)) return null;
   if (el.getAttribute('role') === 'combobox') return 'combobox';
+  if (el.getAttribute('role') === 'radio' && !(el instanceof HTMLInputElement)) return 'radio';
+  if (toggleGroupOf(el)) return 'radio';
   if (el instanceof HTMLButtonElement) return el.getAttribute('aria-haspopup') === 'listbox' ? 'combobox' : null;
   if (el instanceof HTMLTextAreaElement) return 'textarea';
   if (el instanceof HTMLSelectElement) return 'select';
@@ -161,7 +206,8 @@ function optionsOf(kind: FieldKind, members: Element[]): string[] {
   if (kind === 'select') {
     return Array.from((first as HTMLSelectElement).options)
       .filter((option) => option.value !== '')
-      .map((option) => (option.textContent ?? '').trim());
+      .map((option) => (option.textContent ?? '').trim())
+      .filter((text) => !PLACEHOLDER_OPTION.test(text));
   }
   if (kind === 'radio' || kind === 'checkboxGroup') return members.map(resolveOptionLabel).filter(Boolean);
   if (kind === 'combobox') return listboxOptions(first);
@@ -187,11 +233,11 @@ function hasValueOf(kind: FieldKind, members: Element[]): boolean {
     case 'radio':
     case 'checkbox':
     case 'checkboxGroup':
-      return members.some((member) => (member as HTMLInputElement).checked);
+      return members.some(isChosen);
     case 'file':
       return ((first as HTMLInputElement).files?.length ?? 0) > 0;
     case 'combobox': {
-      if (first instanceof HTMLInputElement) return first.value.trim() !== '';
+      if (first instanceof HTMLInputElement) return first.value.trim() !== '' || hasShownPick(first);
       if (!(first instanceof HTMLButtonElement)) return false;
       const shown = optionText(first);
       return shown !== '' && !GENERIC_PLACEHOLDER.test(shown);
@@ -199,6 +245,12 @@ function hasValueOf(kind: FieldKind, members: Element[]): boolean {
     default:
       return false;
   }
+}
+
+// True when the widget around an empty input shows a picked value
+function hasShownPick(input: Element): boolean {
+  const control = input.closest('[class*="control"]');
+  return !!control && Array.from(control.querySelectorAll(SHOWN_PICK_SELECTOR)).some((pick) => optionText(pick) !== '');
 }
 
 function maxLengthOf(el: Element): number | null {
@@ -232,6 +284,18 @@ function getOrCreate<Entry>(map: Map<Node, Map<string, Entry>>, scope: Node): Ma
   return groups;
 }
 
+// Where a radio, checkbox or toggle is grouped and under which key; null for a control that stands alone
+function groupOf(el: Element, kind: FieldKind): { scope: Node; key: string } | null {
+  if (kind !== 'radio' && kind !== 'checkbox') return null;
+  if (!(el instanceof HTMLInputElement)) {
+    const scope = toggleGroupOf(el) ?? el.closest(TOGGLE_GROUP_SELECTOR);
+    return scope ? { scope, key: 'toggle' } : null;
+  }
+  const shared = kind === 'checkbox' ? checkboxGroupOf(el) : null;
+  if (shared) return { scope: shared, key: 'checkbox' };
+  return el.name ? { scope: el.form ?? el.getRootNode(), key: `${kind}:${el.name}` } : null;
+}
+
 export function scanFields(root: Document, opts: ScanOptions = {}): ScanResult {
   const checkGeometry = opts.checkGeometry ?? true;
   const shadowRootOf = opts.shadowRootOf ?? defaultShadowRootOf;
@@ -245,10 +309,10 @@ export function scanFields(root: Document, opts: ScanOptions = {}): ScanResult {
 
   for (const el of collectCandidates(root, shadowRootOf)) {
     const kind = kindOf(el);
-    if (!kind || isHidden(el, checkGeometry)) continue;
-    const input = kind === 'radio' || kind === 'checkbox' ? (el as HTMLInputElement) : null;
-    const groups = input?.name ? getOrCreate(grouped, input.form ?? input.getRootNode()) : null;
-    const key = input ? `${kind}:${input.name}` : '';
+    if (!kind || isHidden(el, checkGeometry) || isParserUpload(el)) continue;
+    const group = groupOf(el, kind);
+    const groups = group ? getOrCreate(grouped, group.scope) : null;
+    const key = group?.key ?? '';
     const existing = groups?.get(key);
     if (existing) {
       existing.members.push(el);
@@ -264,7 +328,7 @@ export function scanFields(root: Document, opts: ScanOptions = {}): ScanResult {
     const first = entry.members[0];
     if (!first) continue;
     const id = idFor(first);
-    const label = kind === 'radio' || kind === 'checkboxGroup' ? resolveGroupLabel(first) : resolveLabel(first);
+    const label = kind === 'radio' || kind === 'checkboxGroup' ? resolveGroupLabel(entry.members) : resolveLabel(first);
     fields.push({
       id,
       label,

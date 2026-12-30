@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fillElement } from '../../../src/lib/autofill/fill';
+import { fillElement, focusField } from '../../../src/lib/autofill/fill';
 import type { FillValue } from '../../../src/lib/types';
 
 function el<T extends Element>(selector: string): T {
@@ -161,6 +161,104 @@ describe('fillElement', () => {
     expect(await fillElement([input], 'combobox', { kind: 'text', text: 'Austin' })).toEqual({ ok: true });
     expect(input.value).toBe('Austin');
     expect(picked).toHaveBeenCalledOnce();
+  });
+
+  it('picks the city in the wanted region from a list of places, and none when two tie', async () => {
+    const places = (names: string[]) => {
+      document.body.innerHTML = '<input id="cb" role="combobox" />';
+      const input = el<HTMLInputElement>('#cb');
+      input.addEventListener('input', () => {
+        document.querySelectorAll('[role="option"]').forEach((option) => option.remove());
+        for (const name of names) {
+          const option = document.createElement('div');
+          option.setAttribute('role', 'option');
+          option.textContent = name;
+          option.addEventListener('click', () => (input.dataset.picked = name));
+          document.body.append(option);
+        }
+      });
+      return input;
+    };
+    const value = { kind: 'text' as const, text: 'San Francisco', within: ['CA', 'California', 'United States'] };
+
+    const input = places(['San Francisco Bay Area, California, United States', 'San Francisco, Cebu, Philippines', 'San Francisco, California, United States']);
+    expect(await fillElement([input], 'combobox', value)).toEqual({ ok: true });
+    expect(input.dataset.picked).toBe('San Francisco, California, United States');
+
+    const tied = places(['San Francisco, Texas, United States', 'San Francisco, Ohio, United States']);
+    expect(await fillElement([tied], 'combobox', value)).toEqual({ ok: false, reason: 'Option not found in list' });
+    expect(tied.dataset.picked).toBeUndefined();
+  });
+
+  it('sends the focus events a widget waits for when the browser sends none', async () => {
+    document.body.innerHTML = '<div id="wrap"><input id="cb" role="combobox" /></div>';
+    const input = el<HTMLInputElement>('#cb');
+    // A page that is not the focused window: focus() moves nothing and fires nothing
+    input.focus = () => undefined;
+    const seen: string[] = [];
+    input.addEventListener('focus', () => seen.push('focus'));
+    el('#wrap').addEventListener('focusin', () => seen.push('focusin'));
+    await focusField(input);
+    expect(seen).toEqual(['focus', 'focusin']);
+  });
+
+  it('sends no extra focus event when the browser sent one', async () => {
+    document.body.innerHTML = '<input id="cb" role="combobox" />';
+    const input = el<HTMLInputElement>('#cb');
+    let count = 0;
+    input.addEventListener('focus', () => count++);
+    await focusField(input);
+    expect(count).toBe(1);
+  });
+
+  it('focuses an input combobox before opening it', async () => {
+    document.body.innerHTML = '<input id="cb" role="combobox" />';
+    const input = el<HTMLInputElement>('#cb');
+    const order: string[] = [];
+    input.addEventListener('focus', () => order.push('focus'));
+    input.addEventListener('mousedown', () => order.push('mousedown'));
+    await fillElement([input], 'combobox', { kind: 'text', text: 'Nowhere' });
+    expect(order.slice(0, 2)).toEqual(['focus', 'mousedown']);
+  });
+
+  it('clicks a trigger again when its list stayed shut after the first click', async () => {
+    document.body.innerHTML = `
+      <div id="cb" role="combobox" aria-controls="lb" aria-expanded="false" tabindex="0">Choose</div>
+      <div id="lb" role="listbox"></div>`;
+    const combobox = el('#cb');
+    let presses = 0;
+    combobox.addEventListener('mousedown', () => {
+      // The widget misses the first click, as react-select does before it has recorded its focus
+      if (++presses < 2) return;
+      combobox.setAttribute('aria-expanded', 'true');
+      el('#lb').innerHTML = '<div role="option">Mexico</div>';
+    });
+    const picked = vi.fn();
+    el('#lb').addEventListener('click', picked);
+    expect(await fillElement([combobox], 'combobox', { kind: 'option', option: 'Mexico' })).toEqual({ ok: true });
+    expect(presses).toBe(2);
+    expect(picked).toHaveBeenCalledOnce();
+  });
+
+  it('picks a listed option without typing, whatever spacing or dial code the list shows', async () => {
+    document.body.innerHTML = `
+      <input id="cb" role="combobox" aria-controls="lb" />
+      <div id="lb" role="listbox"><div role="option"><span>United States</span><span>+1</span></div><div role="option">Australia +61</div></div>`;
+    const input = el<HTMLInputElement>('#cb');
+    const typed = vi.fn();
+    input.addEventListener('input', typed);
+    const picked: string[] = [];
+    el('#lb').addEventListener('click', (e) => picked.push((e.target as Element).closest('[role="option"]')?.textContent ?? ''));
+    expect(await fillElement([input], 'combobox', { kind: 'option', option: 'United States +1' })).toEqual({ ok: true });
+    expect(picked).toEqual(['United States+1']);
+    expect(typed).not.toHaveBeenCalled();
+  });
+
+  it('does not take a longer name for a shorter one', async () => {
+    document.body.innerHTML = `
+      <select id="s"><option value="">Select</option><option>C++</option><option>United States Minor Outlying Islands</option></select>`;
+    expect(await fillElement([el('#s')], 'select', { kind: 'text', text: 'C' })).toEqual({ ok: false, reason: 'Option not found in list' });
+    expect(await fillElement([el('#s')], 'select', { kind: 'text', text: 'United States' })).toEqual({ ok: false, reason: 'Option not found in list' });
   });
 
   it('clears the typed filter text when an input combobox finds no option', async () => {

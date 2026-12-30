@@ -4,7 +4,7 @@ const MAX_ANCESTOR_STEPS = 3;
 const MAX_GROUP_ANCESTOR_STEPS = 5;
 
 // Placeholders that describe the input action instead of naming the field
-export const GENERIC_PLACEHOLDER = /^(type|enter|write)( your)? (response|answer|here|text)|^your answer$|^select\b|^choose\b|^\.\.\.$/i;
+export const GENERIC_PLACEHOLDER = /^(type|enter|write)( your)? (response|answer|here|text)|^your answer$|^select\b|^choose\b|^start typing\b|^search\b|^\.\.\.$/i;
 
 function cleanLabel(text: string): string {
   return text
@@ -81,6 +81,29 @@ function groupRoleText(el: Element): string {
   return labelledByText(group) || ariaLabelText(group);
 }
 
+// True for a label that names no control: it wraps none and its for attribute matches no element
+function isUnboundLabel(el: Element): boolean {
+  if (!(el instanceof HTMLLabelElement) || el.querySelector(CONTROL_SELECTOR)) return false;
+  const target = el.getAttribute('for');
+  return !target || byId(treeOf(el), target) === null;
+}
+
+// Text of an unbound label among the earlier siblings of el or of up to 3 ancestors; a sibling holding another control ends the search
+function unboundLabelText(el: Element): string {
+  let current: Element | null = el;
+  for (let step = 0; step <= MAX_ANCESTOR_STEPS && current; step++) {
+    for (let sibling = current.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+      if (isUnboundLabel(sibling)) {
+        const text = cleanLabel(sibling.textContent ?? '');
+        if (text) return text;
+      }
+      if (sibling.matches(CONTROL_SELECTOR) || sibling.querySelector(CONTROL_SELECTOR)) return '';
+    }
+    current = current.parentElement;
+  }
+  return '';
+}
+
 function placeholderText(el: Element): string {
   const text = cleanLabel(el.getAttribute('placeholder') ?? '');
   return GENERIC_PLACEHOLDER.test(text) ? '' : text;
@@ -117,6 +140,7 @@ export function resolveLabel(el: Element): string {
     wrappingLabelText,
     ariaLabelText,
     legendText,
+    unboundLabelText,
     placeholderText,
     precedingBlockText,
   ];
@@ -128,18 +152,32 @@ export function resolveLabel(el: Element): string {
   return '';
 }
 
-// Label of a radio or checkbox group: legend, group role, or the text block preceding the first member's container
-export function resolveGroupLabel(first: Element): string {
+// The closest element that contains every member, or the member itself when there is one
+function commonAncestor(members: Element[]): Element | null {
+  let ancestor: Element | null = members[0] ?? null;
+  while (ancestor && !members.every((member) => ancestor?.contains(member))) ancestor = ancestor.parentElement;
+  return ancestor;
+}
+
+// Label of a radio or checkbox group: legend, group role, an unbound label before the first member,
+// or the text block preceding the element that holds every member
+export function resolveGroupLabel(members: Element[]): string {
+  const first = members[0];
+  if (!first) return '';
+  const holder = members.length > 1 ? commonAncestor(members) : null;
   return (
     legendText(first) ||
     groupRoleText(first) ||
+    unboundLabelText(first) ||
+    (holder ? precedingBlockText(holder) : '') ||
     precedingBlockText(first, MAX_GROUP_ANCESTOR_STEPS) ||
     resolveLabel(first)
   );
 }
 
-// Text describing one option of a radio or checkbox group
+// Text describing one option of a radio or checkbox group; a toggle button or role=radio element is named by its own text
 export function resolveOptionLabel(el: Element): string {
+  if (!(el instanceof HTMLInputElement)) return ariaLabelText(el) || cleanLabel(el.textContent ?? '');
   const text = labelForText(el) || wrappingLabelText(el) || ariaLabelText(el);
   return text || cleanLabel(el.getAttribute('value') ?? '');
 }

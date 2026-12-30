@@ -1,5 +1,5 @@
 import type { ScannedField } from '../types';
-import { candidateOptions, fire, mouseSequence, pressKey, setNativeValue, sleep } from './fill';
+import { candidateOptions, fire, focusField, mouseSequence, pressKey, REOPEN_AFTER_MS, reopenIfShut, setNativeValue, sleep } from './fill';
 import { listboxesOf } from './listbox';
 import { optionText } from './scan';
 
@@ -30,11 +30,16 @@ function isShown(el: Element): boolean {
 // Waits for options to show up; stops at the deadline, or early when a listbox is there but stays empty
 async function waitForOptions(trigger: Element, before: Set<Element>, deadline: number): Promise<string[]> {
   const start = Date.now();
+  let reopened = false;
   for (;;) {
     const options = candidateOptions(trigger, before);
     if (options.length > 0) return options.map(optionText);
     const now = Date.now();
     if (now >= deadline) return [];
+    if (!reopened && now - start >= REOPEN_AFTER_MS) {
+      reopened = true;
+      reopenIfShut(trigger);
+    }
     if (now - start >= EMPTY_LISTBOX_MS && listboxesOf(trigger).length > 0) return [];
     await sleep(POLL_MS);
   }
@@ -56,6 +61,7 @@ async function probe(field: ScannedField, els: Element[], deadline: number): Pro
   if (!trigger) return { options: [], changed: false };
   const before = new Set(trigger.ownerDocument.querySelectorAll('[role="option"]'));
   const shownBefore = shownValue(trigger);
+  await focusField(trigger);
   mouseSequence(trigger);
   const options = await waitForOptions(trigger, before, deadline);
   await closeList(trigger, before);
