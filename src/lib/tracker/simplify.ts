@@ -2,7 +2,7 @@ import { listApplications, saveApplications } from '../storage/applications';
 import type { Application, Status } from '../types';
 import { parseCsv, toCsv } from './csv';
 import { jobKey, sameJobText, sourceOf, urlMatches } from './identity';
-import { STATUSES, newApplication, todayIso } from './status';
+import { STATUSES, newApplication, setStatus, todayIso } from './status';
 
 export const SIMPLIFY_COLUMNS: readonly string[] = [
   'Job Title',
@@ -205,6 +205,62 @@ export async function importSimplify(text: string): Promise<ImportPlan> {
   const plan = planImport(text, await listApplications());
   const changed = [...plan.add, ...plan.update];
   if (changed.length > 0) await saveApplications(changed);
+  return plan;
+}
+
+export interface EditChange {
+  before: Application;
+  after: Application;
+}
+
+export interface EditPlan {
+  changes: EditChange[];
+  unchanged: number;
+  unmatched: number;
+  unknownStatuses: string[];
+}
+
+function isIsoDay(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const day = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(text);
+}
+
+// The entry an edited row is about: by url, or by title, company and applied date when the row has none.
+// Among entries sharing a url, the one with the row's own title, company and date comes first.
+function editedEntry(entries: Application[], row: SimplifyRow): Application | undefined {
+  const exact = entries.filter((entry) => sameJob(entry, row));
+  if (row.key === null) return exact[0];
+  return exact.find((entry) => urlMatches(entry, row.key)) ?? entries.find((entry) => urlMatches(entry, row.key));
+}
+
+// The entry with the row's status and notes. A status date that is not newer, or not a past day, becomes today.
+function editEntry(entry: Application, row: SimplifyRow, today: string): Application {
+  const usesRowDate = isIsoDay(row.statusDate) && row.statusDate > entry.statusDate && row.statusDate <= today;
+  const moved = row.known ? setStatus(entry, row.status, usesRowDate ? row.statusDate : today) : entry;
+  const notes = row.notes.replace(/\r\n/g, '\n');
+  return notes === entry.notes.replace(/\r\n/g, '\n') ? moved : { ...moved, notes };
+}
+
+// What a hand-edited export changes: the file's statuses and notes win over the tracker's, and no job is added
+export function planEdits(text: string, existing: Application[], today: string = todayIso()): EditPlan {
+  const plan: EditPlan = { changes: [], unchanged: 0, unmatched: 0, unknownStatuses: [] };
+  const remaining = [...existing];
+  for (const cells of readRows(text)) {
+    const row = toSimplifyRow(cells, today);
+    if (!row.known && row.rawStatus.trim() !== '' && !plan.unknownStatuses.includes(row.rawStatus)) {
+      plan.unknownStatuses.push(row.rawStatus);
+    }
+    const before = editedEntry(remaining, row);
+    if (before === undefined) {
+      plan.unmatched++;
+      continue;
+    }
+    remaining.splice(remaining.indexOf(before), 1);
+    const after = editEntry(before, row, today);
+    if (after === before) plan.unchanged++;
+    else plan.changes.push({ before, after });
+  }
   return plan;
 }
 

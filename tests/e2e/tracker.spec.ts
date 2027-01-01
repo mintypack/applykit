@@ -120,6 +120,26 @@ test('export downloads the same rows', async () => {
   await page.close();
 });
 
+test('an edited export is previewed, then applied', async () => {
+  const page = await openCleanTracker();
+  await importJobs(page);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+  const exported = fs.readFileSync(await (await download).path(), 'utf8');
+  const file = path.join(OUT_DIR, 'tracker-e2e-edited.csv');
+  fs.writeFileSync(file, exported.replaceAll('APPLIED', 'GHOSTED'));
+  await page.getByText('Import edited CSV').locator('input[type=file]').setInputFiles(file);
+  const preview = page.getByRole('region', { name: 'Preview of edited CSV' });
+  await expect(preview.getByText('Applied to Ghosted: 3')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Applied 3' })).toBeVisible();
+  await page.screenshot({ path: path.join(OUT_DIR, 'edited-csv-preview.png') });
+  await preview.getByRole('button', { name: 'Apply 3 changes' }).click();
+  await expect(page.getByText('Updated 3 jobs')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Applied 0' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ghosted 3' })).toBeVisible();
+  await page.close();
+});
+
 test('extracts text from an uploaded PDF', async () => {
   const page = await openCleanTracker();
   await page.getByRole('tab', { name: 'Resumes' }).click();

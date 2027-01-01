@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseCsv, toCsv } from '../../../src/lib/tracker/csv';
 import { listApplications } from '../../../src/lib/storage/applications';
-import { SIMPLIFY_COLUMNS, applicationsToCsv, importSimplify, planImport } from '../../../src/lib/tracker/simplify';
+import { SIMPLIFY_COLUMNS, applicationsToCsv, importSimplify, planEdits, planImport } from '../../../src/lib/tracker/simplify';
 import { newApplication } from '../../../src/lib/tracker/status';
 import type { Application } from '../../../src/lib/types';
 
@@ -364,5 +364,79 @@ describe("the owner's export", () => {
     expect(second.update.length).toBe(0);
     expect(second.unchanged).toBe(448);
     expect(parseCsv(applicationsToCsv(first.add)).length).toBe(449);
+  });
+});
+
+describe('planEdits', () => {
+  const entry = (fields: Partial<Application> = {}): Application =>
+    newApplication(
+      { title: 'Software Engineer', company: 'Acme', postingUrl: 'https://jobs.example.com/1', status: 'Applied', statusDate: '2026-11-02', appliedDate: '2026-11-02', ...fields },
+      '2026-11-02',
+    );
+  const edited = (app: Application, change: Row): Row => {
+    const [header = [], cells = []] = parseCsv(applicationsToCsv([app]));
+    return { ...Object.fromEntries(header.map((column, i) => [column, cells[i] ?? ''])), ...change };
+  };
+  const edits = (rows: Row[], existing: Application[]) => planEdits(csv(rows), existing, TODAY);
+
+  it('an unedited export changes nothing', () => {
+    const apps = [entry({ notes: 'one\ntwo' }), entry({ postingUrl: '', status: 'Rejected' })];
+    expect(planEdits(applicationsToCsv(apps), apps, TODAY)).toEqual({ changes: [], unchanged: 2, unmatched: 0, unknownStatuses: [] });
+  });
+
+  it('a new status with the date left alone is dated today', () => {
+    const app = entry();
+    const [change] = edits([edited(app, { Status: 'GHOSTED' })], [app]).changes;
+    expect(change?.before).toEqual(app);
+    expect(change?.after).toMatchObject({ id: app.id, status: 'Ghosted', statusDate: TODAY, appliedDate: '2026-11-02' });
+    expect(change?.after.history).toEqual([...app.history, { status: 'Ghosted', date: TODAY }]);
+  });
+
+  it('applies when the entry is already dated today', () => {
+    const app = entry({ statusDate: TODAY });
+    expect(edits([edited(app, { Status: 'GHOSTED' })], [app]).changes).toHaveLength(1);
+  });
+
+  it('keeps a newer date from the file, but not an older, future or unreadable one', () => {
+    const app = entry();
+    const dateFor = (date: string) => edits([edited(app, { Status: 'GHOSTED', 'Status Date': date })], [app]).changes[0]?.after.statusDate;
+    expect(dateFor('2026-12-01')).toBe('2026-12-01');
+    for (const date of ['2026-10-01', '2027-01-01', '12/1/2026', '2026-11-31', 'N/A']) expect(dateFor(date), date).toBe(TODAY);
+  });
+
+  it('moves back from Interviewing when the file says so', () => {
+    const app = entry({ status: 'Interviewing' });
+    expect(edits([edited(app, { Status: 'APPLIED' })], [app]).changes[0]?.after.status).toBe('Applied');
+  });
+
+  it('a notes edit keeps the status, its date and its history', () => {
+    const app = entry({ notes: 'old' });
+    const [change] = edits([edited(app, { Notes: 'new' })], [app]).changes;
+    expect(change?.after).toEqual({ ...app, notes: 'new' });
+  });
+
+  it('line endings alone are not a notes edit', () => {
+    const app = entry({ notes: 'one\ntwo' });
+    expect(edits([edited(app, { Notes: 'one\r\ntwo' })], [app]).changes).toEqual([]);
+  });
+
+  it('an unknown or empty status is left alone, and an unknown one is reported', () => {
+    const a = entry();
+    const b = entry({ postingUrl: 'https://jobs.example.com/2' });
+    const result = edits([edited(a, { Status: 'GHOSTD' }), edited(b, { Status: '' })], [a, b]);
+    expect(result).toEqual({ changes: [], unchanged: 2, unmatched: 0, unknownStatuses: ['GHOSTD'] });
+  });
+
+  it('a row that matches no job is counted, not added', () => {
+    const result = edits([row({ 'Job URL': 'https://jobs.example.com/99' })], [entry()]);
+    expect(result).toMatchObject({ changes: [], unmatched: 1 });
+  });
+
+  it('jobs sharing a URL each take their own row', () => {
+    const a = entry({ title: 'Engineer' });
+    const b = entry({ title: 'Designer' });
+    const result = edits([edited(b, { Status: 'REJECTED' }), edited(a, {})], [a, b]);
+    expect(result.changes.map((change) => change.after.id)).toEqual([b.id]);
+    expect(result.unchanged).toBe(1);
   });
 });

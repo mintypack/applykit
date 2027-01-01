@@ -293,6 +293,16 @@ textarea:focus-visible,
   font: 400 11.5px/1.4 var(--sans);
 }
 
+.edit-changes {
+  max-height: 300px;
+  margin-bottom: 8px;
+  overflow-y: auto;
+}
+
+.edit-changes small {
+  overflow-wrap: anywhere;
+}
+
 .page {
   display: flex;
   flex-direction: column;
