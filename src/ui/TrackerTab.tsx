@@ -86,7 +86,7 @@ export function TrackerTab() {
 
   return (
     <section className="section">
-      <p className="card-title">{`${apps.length} jobs`}</p>
+      <p className="card-title tracker-count">{`${apps.length} jobs`}</p>
       <input
         type="search"
         aria-label="Search company or title"
